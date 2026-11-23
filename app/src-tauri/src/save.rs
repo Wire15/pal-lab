@@ -46,6 +46,33 @@ pub struct SaveSummary {
     pub warnings: Vec<String>,
 }
 
+/// A world the local scanner found inside a picked folder, for the picker UI.
+/// Mirrors [`pal_save::LocalWorld`]; `dir` round-trips straight back into
+/// `load_save` / the recents list / the file watcher.
+#[derive(Debug, Clone, Serialize)]
+pub struct LocalWorldDto {
+    pub dir: String,
+    pub world_name: Option<String>,
+    pub mtime_ms: u64,
+}
+
+/// Scan a picked folder (or a file inside one, e.g. `Level.sav` itself) for
+/// loadable Palworld worlds beneath it — see [`pal_save::scan_local_worlds`].
+/// Read-only.
+#[tauri::command]
+pub fn scan_local_worlds(path: String) -> Result<Vec<LocalWorldDto>, String> {
+    let worlds =
+        pal_save::scan_local_worlds(Path::new(&path)).map_err(|e| e.to_string())?;
+    Ok(worlds
+        .into_iter()
+        .map(|w| LocalWorldDto {
+            dir: w.dir.display().to_string(),
+            world_name: w.world_name,
+            mtime_ms: w.mtime_ms,
+        })
+        .collect())
+}
+
 /// Format a GUID as the lowercase 32-char hex string the UI expects.
 pub(crate) fn guid_str(g: &Guid) -> String {
     g.iter().map(|b| format!("{b:02x}")).collect::<String>()
@@ -83,6 +110,11 @@ pub(crate) fn to_summary(save: pal_save::SaveData) -> SaveSummary {
 pub fn load_save(save_dir: String) -> Result<SaveSummary, String> {
     if save_dir.trim().is_empty() {
         return Err("No save folder selected.".into());
+    }
+    if !Path::new(&save_dir).join("Level.sav").is_file() {
+        return Err(format!(
+            "Save not found: {save_dir} has no Level.sav (the world was deleted or moved)."
+        ));
     }
     let save = pal_save::read_save_dir(Path::new(&save_dir)).map_err(|e| e.to_string())?;
     Ok(to_summary(save))

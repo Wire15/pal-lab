@@ -14,12 +14,14 @@ import { canReread } from "./lib/save-drop";
 import { caps } from "./lib/caps";
 import { invoke } from "./lib/tauri";
 import {
+  decodeXboxSource,
   encodeXboxSource,
   type XboxStore,
   type XboxWorld,
   type XboxWorldRow,
 } from "./lib/xbox-save";
 import {
+  decodeSftpSource,
   encodeSftpSource,
   readSftpProfile,
   sftpAutoLoginDecision,
@@ -147,6 +149,15 @@ function relativeTime(epoch: number): string {
   return `${Math.floor(mo / 12)}y ago`;
 }
 
+/** One world the local folder scanner found beneath a picked path (from the
+ * `scan_local_worlds` command). snake_case to match the Rust `LocalWorldDto`
+ * JSON. */
+interface LocalWorldDto {
+  dir: string;
+  world_name: string | null;
+  mtime_ms: number;
+}
+
 /**
  * Startup / switch-save dialog. Prefilled from the last-used folder, loads the
  * save through the shared app state (which caches it), and closes once the save
@@ -171,6 +182,11 @@ function SaveModal({ onClose }: { onClose: () => void }) {
     worldDir: string;
     profile: SftpProfile | null;
   } | null>(null);
+  const [localWorlds, setLocalWorlds] = useState<LocalWorldDto[] | null>(
+    null,
+  );
+  const [localScanError, setLocalScanError] = useState<string | null>(null);
+  const [localScanning, setLocalScanning] = useState(false);
 
   // Boot-restore: a persisted SFTP save arrives as a one-shot reconnect request
   // (state.tsx never auto-loads it blind). Consume it once on mount — open the
@@ -192,10 +208,57 @@ function SaveModal({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Resolve a plain folder path (typed or Browse-picked) through the local
+  // scanner before loading: exactly one world loads immediately, several open
+  // an inline picker below the path field, zero/errors surface in the error
+  // box. `xbox://` / `sftp://` save-source sentinels already name an exact
+  // world/session and skip the scan entirely. Desktop/Tauri only — other
+  // builds (dev fixtures, web) have no `scan_local_worlds` backend, so they
+  // fall back to the direct load exactly like Browse already does outside the
+  // Tauri webview.
+  async function resolveAndLoad(raw: string) {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    setLocalWorlds(null);
+    setLocalScanError(null);
+    if (
+      !caps.isTauri ||
+      decodeSftpSource(trimmed) ||
+      decodeXboxSource(trimmed)
+    ) {
+      loadSave(trimmed);
+      return;
+    }
+    setLocalScanning(true);
+    try {
+      const worlds = await invoke<LocalWorldDto[]>("scan_local_worlds", {
+        path: trimmed,
+      });
+      if (worlds.length === 0) {
+        setLocalScanError(
+          "No Palworld worlds found in that folder. Pick the folder that contains Level.sav, or any folder above it (e.g. SaveGames).",
+        );
+        return;
+      }
+      if (worlds.length === 1) {
+        loadSave(worlds[0].dir);
+        return;
+      }
+      setLocalWorlds(worlds);
+    } catch (e) {
+      setLocalScanError(String(e));
+    } finally {
+      setLocalScanning(false);
+    }
+  }
+
   async function browse() {
     try {
       const picked = await open({ directory: true, multiple: false });
-      if (typeof picked === "string") setPath(picked);
+      if (typeof picked === "string") {
+        setPath(picked);
+        resolveAndLoad(picked);
+      }
     } catch {
       // No dialog plugin outside the Tauri webview (plain-browser dev) — ignore.
     }
@@ -241,7 +304,7 @@ function SaveModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const canLoad = !saveLoading && path.trim() !== "";
+  const canLoad = !saveLoading && !localScanning && path.trim() !== "";
 
   return (
     <>
@@ -254,7 +317,7 @@ function SaveModal({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="save-modal-title"
-        className="w-full max-w-md overflow-hidden rounded-lg border border-line bg-panel"
+        className="max-h-full w-full max-w-md overflow-x-hidden overflow-y-auto rounded-lg border border-line bg-panel"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="border-b border-line px-5 py-4">
@@ -320,11 +383,15 @@ function SaveModal({ onClose }: { onClose: () => void }) {
                 className="min-w-0 flex-1 rounded-md border border-line bg-abyss px-3 py-1.5 font-mono text-[12px] text-ink placeholder:text-ink-faint focus:border-amber/60"
                 placeholder={"\u2026/Saved/SaveGames/<id>/<world>"}
                 value={path}
-                onChange={(e) => setPath(e.currentTarget.value)}
+                onChange={(e) => {
+                  setPath(e.currentTarget.value);
+                  setLocalWorlds(null);
+                  setLocalScanError(null);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && canLoad) {
                     e.preventDefault();
-                    loadSave(path);
+                    resolveAndLoad(path);
                   }
                 }}
               />
@@ -337,13 +404,49 @@ function SaveModal({ onClose }: { onClose: () => void }) {
             </div>
           </label>
           <p className="mt-2.5 text-[12px] leading-relaxed text-ink-faint">
-            Point at the world folder that contains{" "}
-            <span className="font-mono text-ink-dim">Level.sav</span>. Nothing is
-            written &mdash; the save is read only.
+            Point at a world folder, or any folder above it &mdash; Pal Lab
+            scans for{" "}
+            <span className="font-mono text-ink-dim">Level.sav</span>. Nothing
+            is written &mdash; the save is read only.
           </p>
-          {saveError && (
-            <div className="mt-3 rounded-md border border-bad/40 bg-bad/10 px-3 py-2 text-[12px] text-bad">
-              {saveError}
+          {/* A stale load error (e.g. the remembered world was deleted) is
+              superseded once a scan lists worlds to pick from. */}
+          {(localScanError || (saveError && !localWorlds)) && (
+            <div className="mt-3 rounded-md border border-bad/40 bg-bad/10 px-3 py-2 text-[12px] text-bad [overflow-wrap:anywhere]">
+              {localScanError ?? saveError}
+            </div>
+          )}
+          {localWorlds && localWorlds.length > 1 && (
+            <div className="mt-3.5">
+              <div className="mb-2 font-mono text-[11px] uppercase tracking-wider text-ink-faint">
+                Worlds in this folder
+              </div>
+              <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
+                {localWorlds.map((w) => (
+                  <li key={w.dir}>
+                    <button
+                      onClick={() => loadSave(w.dir)}
+                      disabled={saveLoading}
+                      className="group flex w-full flex-col gap-0.5 rounded-md border border-line bg-raised/50 px-3 py-2 text-left transition-colors hover:border-amber/40 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="truncate text-[13px] font-medium text-ink group-hover:text-ink">
+                          {w.world_name || baseName(w.dir)}
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-ink-faint">
+                          {relativeTime(w.mtime_ms)}
+                        </span>
+                      </div>
+                      <div
+                        className="truncate font-mono text-[10px] text-ink-faint/80"
+                        title={w.dir}
+                      >
+                        {baseName(w.dir)}
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {caps.isTauri && (
@@ -390,11 +493,11 @@ function SaveModal({ onClose }: { onClose: () => void }) {
             Skip for now
           </button>
           <button
-            onClick={() => loadSave(path)}
+            onClick={() => resolveAndLoad(path)}
             disabled={!canLoad}
             className="rounded-md bg-amber px-4 py-1.5 text-[13px] font-semibold text-abyss transition-colors hover:bg-amber-bright disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {saveLoading ? "Loading\u2026" : "Load save"}
+            {saveLoading || localScanning ? "Loading\u2026" : "Load save"}
           </button>
         </div>
       </div>

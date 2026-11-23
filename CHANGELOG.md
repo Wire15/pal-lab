@@ -2,6 +2,23 @@
 
 Notable changes per release, newest first. Dates are ship dates.
 
+## [1.10.2] - 2026-11-23
+
+### Fixed
+- **A deleted or moved world no longer greets you with `os error 3`.** If the
+  save Pal Lab remembered is gone, it says so plainly, forgets that entry, and
+  opens the load screen.
+- **The save picker finds worlds for you.** Point it at a world folder or any
+  folder above it (`SaveGames`, your Steam-id folder, even `Level.sav`
+  itself): one world loads straight away, several are listed by **world name**
+  and last-played time. Empty leftover folders with no `Level.sav` are
+  skipped, so the GUID guessing game is over.
+- The load screen scrolls instead of running off small windows, and long
+  paths wrap inside the error box.
+
+### Changed
+- Recent saves keeps the last **3** (was 8).
+
 ## [1.10.1] - 2026-08-04
 
 ### Changed

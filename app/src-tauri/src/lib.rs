@@ -17,6 +17,7 @@ pub fn run() {
         .manage(sftp::manager())
         .invoke_handler(tauri::generate_handler![
             save::load_save,
+            save::scan_local_worlds,
             save::watch_save,
             save::unwatch_save,
             solver::solve,

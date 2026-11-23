@@ -25,6 +25,13 @@ import { caps } from "./lib/caps";
 import { readPlanLink } from "./lib/plan-link";
 import { decodeXboxSource } from "./lib/xbox-save";
 import {
+  canonDir,
+  MAX_RECENTS,
+  pruneRecentSave,
+  pushRecentSave,
+  type RecentSave,
+} from "./lib/recent-saves";
+import {
   bootRestoreAction,
   decodeSftpSource,
   readSftpProfile,
@@ -71,28 +78,8 @@ function friendlySaveError(raw: string): string {
 
 /** localStorage key for the recent-saves profile list (contract #Profiles). */
 const RECENT_SAVES_KEY = "pal-lab.recentSaves";
-/** Max recent-save rows kept, most-recent first. */
-const MAX_RECENTS = 8;
 
-/** A previously-loaded save, surfaced as a rich row in the load modal. */
-export interface RecentSave {
-  /** The folder path as the user entered/picked it (shown as mono subtext). */
-  dir: string;
-  /** World name from the summary at last load. */
-  worldName: string;
-  /** Player count at last load. */
-  players: number;
-  /** Pal count at last load. */
-  pals: number;
-  /** Epoch ms of the last successful load (rendered as relative time). */
-  lastLoaded: number;
-}
-
-/** Canonical dedup key for a save dir: forward-slash, no trailing slash,
- * lowercased — so `C:\Foo\` and `c:/foo` collapse to one recent (contract #4). */
-function canonDir(dir: string): string {
-  return dir.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-}
+export type { RecentSave };
 
 function readRecentSaves(): RecentSave[] {
   try {
@@ -519,7 +506,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   // canonical dir, capped at MAX_RECENTS. Persisted so profiles survive reloads.
   const pushRecent = useCallback((dir: string, summary: SaveSummary) => {
     setRecentSaves((prev) => {
-      const key = canonDir(dir);
       const entry: RecentSave = {
         dir,
         worldName: summary.world_name,
@@ -527,10 +513,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         pals: summary.pals.length,
         lastLoaded: Date.now(),
       };
-      const next = [
-        entry,
-        ...prev.filter((r) => canonDir(r.dir) !== key),
-      ].slice(0, MAX_RECENTS);
+      const next = pushRecentSave(prev, entry);
       try {
         localStorage.setItem(RECENT_SAVES_KEY, JSON.stringify(next));
       } catch {
@@ -538,6 +521,30 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }
       return next;
     });
+  }, []);
+
+  // After a "Save not found: …" load failure (the folder was deleted/moved),
+  // drop it from the recents list and, if it was the persisted boot save, clear
+  // that too — so the next launch doesn't retry the dead folder and show the
+  // same failure again before the user even sees the app.
+  const pruneDeadSave = useCallback((dir: string) => {
+    setRecentSaves((prev) => {
+      const next = pruneRecentSave(prev, dir);
+      try {
+        localStorage.setItem(RECENT_SAVES_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage failures (private mode, quota) — non-fatal.
+      }
+      return next;
+    });
+    if (canonDir(readLastSaveDir()) === canonDir(dir)) {
+      setLastSaveDir("");
+      try {
+        localStorage.removeItem(SAVE_DIR_KEY);
+      } catch {
+        // Ignore storage failures (private mode, quota) — non-fatal.
+      }
+    }
   }, []);
 
   const showToast = useCallback((text: string) => {
@@ -597,13 +604,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } catch (e) {
-      setSaveError(friendlySaveError(String(e)));
+      const raw = String(e);
+      setSaveError(friendlySaveError(raw));
       setSaveSummary(null);
       setSaveDir("");
+      if (raw.startsWith("Save not found")) pruneDeadSave(trimmed);
     } finally {
       setSaveLoading(false);
     }
-  }, [pushRecent]);
+  }, [pushRecent, pruneDeadSave]);
 
   // Silent re-read of the *current* save (fired by the `save-changed` watcher
   // event). It never touches `saveDir` or `saveLoading`, so solver plans and

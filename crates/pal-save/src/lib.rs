@@ -6,6 +6,7 @@ pub mod archive;
 pub mod characters;
 pub mod compress;
 pub mod gvas;
+pub mod local_worlds;
 pub mod localdata;
 pub mod map_objects;
 pub mod wgs;
@@ -14,6 +15,7 @@ pub mod worldoption;
 pub use localdata::{
     read_local_data, parse_player_map_state, CustomMarker, FogLayer, LocalData, PlayerMapRecord,
 };
+pub use local_worlds::{scan_local_worlds, LocalWorld};
 pub use map_objects::{read_base_points, read_map_objects, BasePoint, MapObjectInstance};
 pub use wgs::{
     extract_world, list_worlds, manifest, ExtractedWorld, WgsFileRef, WgsManifest, WgsRead,
@@ -39,6 +41,12 @@ pub enum SaveError {
     Gvas(String),
     #[error("save layout: {0}")]
     Layout(String),
+    /// A save-picker scan target that does not exist (or isn't a directory /
+    /// resolvable file). Display is stable and UI-facing: callers match on the
+    /// `"Save not found:"` prefix to offer recovery (e.g. pruning a stale
+    /// recent-save entry) instead of just showing raw text.
+    #[error("Save not found: {0}")]
+    NotFound(String),
 }
 
 /// A player identity in the save.
