@@ -23,9 +23,9 @@ use web_time::Instant;
 
 use crate::probabilities::{
     prob_inherited_target_ivs, prob_inherited_target_passives,
-    prob_inherited_target_passives_forced,
+    prob_inherited_target_passives_forced, IV_ATTACK, IV_DEFENSE, IV_HP,
 };
-use crate::solver::config::{IvModel, SolverConfig, SurgeryConfig, ACTIVE_INHERIT_RATE};
+use crate::solver::config::{SolverConfig, SurgeryConfig};
 use crate::solver::refs::{
     BredPalRef, EffPassive, OwnedInstance, OwnedPalRef, PalRef, RefGender, SolverIv, SolverIvSet,
     WildPalRef, MULTIPLE_BREEDING_FARMS,
@@ -44,20 +44,28 @@ const MAX_TOTAL_PASSIVES: usize = 4;
 /// chunks — bounding cancel latency to one chunk's wall time even mid-step.
 const PAIR_CHUNK: usize = 8192;
 
-/// Threaded-move context for a solve: the move threaded through breeding, the
-/// community-measured per-egg inherit rate, and the per-species equipped-move
-/// estimate base. `None` when no move is threaded (all move logic skipped —
-/// byte-identical to pre-moves behavior).
+/// Threaded-move context for a solve: the move threaded through breeding and
+/// the per-species equipped-move estimate base. `None` when no move is
+/// threaded (all move logic skipped — byte-identical to pre-moves behavior).
 struct MoveCtx {
     /// The threaded move's stripped waza id.
     threaded: String,
-    /// Per-egg inherit rate (see [`ACTIVE_INHERIT_RATE`]; COMMUNITY-MEASURED).
-    rate: f64,
+    /// `true` when the cake passes every eligible equipped move
+    /// ([`crate::solver::config::CakeKind::inherits_all_moves`]) instead of
+    /// drawing one uniformly from the pool.
+    inherits_all: bool,
     /// Per-species equipped estimate: the first 3 level-1 learnset moves that are
-    /// `can_inherit`. Used for BRED/WILD parents, whose real equipped moveset the
-    /// solver does not track. A parent's estimated pool is this base (plus the
-    /// threaded move when the parent carries it) to size |U|.
+    /// `can_inherit`. Used for the NON-carrier case of a BRED/WILD parent, whose
+    /// real equipped moveset the solver does not track.
     base_by_species: HashMap<u16, Vec<String>>,
+    /// Per-species RAW level-1 learnset move ids, in learnset order (not
+    /// filtered, not truncated). Used for the carrier case: a BRED/WILD parent
+    /// that carries the threaded move gets the game's real equipped-move rule
+    /// modeled (see [`MoveCtx::equipped`]), not the plain estimate.
+    learnset_level1: HashMap<u16, Vec<String>>,
+    /// Every `can_inherit` active-skill move id in the pack. Used to filter the
+    /// carrier-case combined list after the game's truncate-to-3 step.
+    can_inherit: HashSet<String>,
     /// Owned instances' REAL equipped `can_inherit` move ids, keyed by instance
     /// id. Owned parents size |U| from their actual moveset (accurate) instead of
     /// the per-species estimate. Composite (wildcard) refs union both members.
@@ -66,11 +74,16 @@ struct MoveCtx {
 
 impl MoveCtx {
     /// A parent's estimated equipped `can_inherit` move ids. OWNED parents expose
-    /// their REAL equipped can_inherit moves (accurate |U|); BRED/WILD parents
-    /// fall back to the per-species estimate. Either way the threaded move is
-    /// appended iff this ref carries it.
+    /// their REAL equipped can_inherit moves (accurate |U|). BRED/WILD parents
+    /// that do NOT carry the threaded move fall back to the per-species
+    /// level-1-learnset estimate (unchanged from the pre-moves model). BRED/WILD
+    /// parents that DO carry the threaded move model the game's real
+    /// `child.EquipWaza = (inherited move, then the child species' level-1
+    /// learnset moves).first(3)` rule, filtered to `can_inherit` AFTER the
+    /// truncate (so the threaded move can evict a learnset move, never adds a
+    /// 4th slot).
     fn equipped(&self, r: &PalRef) -> Vec<String> {
-        let mut v = match r {
+        match r {
             PalRef::Owned(o) => {
                 let mut real =
                     self.owned_can_inherit.get(&o.primary.instance_id).cloned().unwrap_or_default();
@@ -84,27 +97,51 @@ impl MoveCtx {
                         }
                     }
                 }
+                if r.carries_move() && !real.iter().any(|m| m == &self.threaded) {
+                    real.push(self.threaded.clone());
+                }
                 real
             }
-            _ => self.base_by_species.get(&r.species()).cloned().unwrap_or_default(),
-        };
-        if r.carries_move() && !v.iter().any(|m| m == &self.threaded) {
-            v.push(self.threaded.clone());
+            _ => {
+                if r.carries_move() {
+                    let mut combined = vec![self.threaded.clone()];
+                    if let Some(rest) = self.learnset_level1.get(&r.species()) {
+                        combined.extend(rest.iter().cloned());
+                    }
+                    combined.truncate(3);
+                    combined.retain(|m| self.can_inherit.contains(m));
+                    combined
+                } else {
+                    self.base_by_species.get(&r.species()).cloned().unwrap_or_default()
+                }
+            }
         }
-        v
     }
 
     /// Per-egg probability the threaded move passes from this pairing:
-    /// `rate / |U|`, U = deduped union of both parents' equipped can_inherit
-    /// moves. `0.0` when neither parent carries it (M ∉ U — cannot pass).
+    /// `1.0` with a cake that passes every eligible move
+    /// ([`Self::inherits_all`]); `1.0 / |U|` otherwise, U = deduped union of
+    /// both parents' equipped can_inherit moves (one uniform RNG draw — no 50%
+    /// gate, `CODE-VERIFIED (native analysis of Palworld build 1.0.5.102999 —
+    /// tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md; re-checked by
+    /// disassembling the shipped exe, 2026-11-23)`); `0.0` when neither parent
+    /// carries it (M ∉ U — cannot pass).
     fn pass_prob(&self, p1: &PalRef, p2: &PalRef) -> f64 {
         if !p1.carries_move() && !p2.carries_move() {
             return 0.0;
         }
+        if self.inherits_all {
+            return 1.0;
+        }
         let mut union: HashSet<String> = self.equipped(p1).into_iter().collect();
         union.extend(self.equipped(p2));
-        self.rate / union.len().max(1) as f64
+        1.0 / union.len().max(1) as f64
     }
+}
+
+/// Every `can_inherit` active-skill move id in the pack.
+fn can_inherit_move_ids(gd: &GameData) -> HashSet<String> {
+    gd.active_skills().iter().filter(|(_, a)| a.can_inherit).map(|(id, _)| id.clone()).collect()
 }
 
 /// Per-species equipped-move estimate base: the first 3 level-1 learnset moves
@@ -122,6 +159,20 @@ fn move_estimate_base(gd: &GameData) -> HashMap<u16, Vec<String>> {
             .collect();
         if !base.is_empty() {
             map.insert(s, base);
+        }
+    }
+    map
+}
+
+/// Per-species RAW level-1 learnset move ids (not filtered, not truncated), in
+/// learnset order. One-time precompute, only when a move is threaded.
+fn learnset_level1_raw(gd: &GameData) -> HashMap<u16, Vec<String>> {
+    let mut map = HashMap::new();
+    for s in 0..gd.species_count() as u16 {
+        let ids: Vec<String> =
+            gd.learnset(s).iter().filter(|lm| lm.level <= 1).map(|lm| lm.waza_id.clone()).collect();
+        if !ids.is_empty() {
+            map.insert(s, ids);
         }
     }
     map
@@ -476,16 +527,17 @@ fn candidate_children(
     best.into_iter().map(|(child, (_, r1, r2, side))| (child, r1, r2, Some((cost, side)))).collect()
 }
 
-/// IV probability inputs: relevant categories, and those relevant on only one parent.
-fn iv_prob_inputs(p1: &PalRef, p2: &PalRef) -> (usize, usize) {
+/// IV probability inputs: bitmask of relevant categories ([`IV_HP`]/
+/// [`IV_ATTACK`]/[`IV_DEFENSE`]), and the count relevant on only one parent.
+fn iv_prob_inputs(p1: &PalRef, p2: &PalRef) -> (u8, usize) {
     let a = p1.ivs();
     let b = p2.ivs();
-    let stats = [(a.hp, b.hp), (a.attack, b.attack), (a.defense, b.defense)];
-    let mut required = 0;
+    let stats = [(IV_HP, a.hp, b.hp), (IV_ATTACK, a.attack, b.attack), (IV_DEFENSE, a.defense, b.defense)];
+    let mut required = 0u8;
     let mut single = 0;
-    for (x, y) in stats {
+    for (bit, x, y) in stats {
         if x.relevant || y.relevant {
-            required += 1;
+            required |= bit;
             if x.relevant != y.relevant {
                 single += 1;
             }
@@ -547,6 +599,7 @@ fn breed_pair(
     spec: &TargetSpec,
     cfg: &SolverConfig,
     weights: &InheritanceWeights,
+    talent_weights: &[u32],
     ws: &WorkingSet,
     p1: &PalRef,
     p2: &PalRef,
@@ -580,7 +633,7 @@ fn breed_pair(
     }
 
     let (ivs_required, ivs_single) = iv_prob_inputs(p1, p2);
-    let ivs_prob = prob_inherited_target_ivs(ivs_required, ivs_single, weights);
+    let ivs_prob = prob_inherited_target_ivs(ivs_required, ivs_single, talent_weights);
 
     let (pool_named, pool_random) = parent_pool(p1, p2);
     let pool_size = pool_named.len() + pool_random as usize;
@@ -829,26 +882,12 @@ fn solve_core(
     // lowering the spec's IV thresholds before the search (single source of
     // truth for owned relevance, IV probability, and satisfaction checks).
     cfg.cake.apply_iv_floor(&mut spec);
-    // IV inherit-count distribution: Empirical uses the pack's `talent_inherit`
-    // weights (50/25/25, oracle-pinned); Cdo swaps in the game-file
-    // `combi_talent_inherit_num` weights ([3,2,1] -> 50/33.3/16.7). Only the
-    // `talent_inherit` array differs; passive weights are shared.
-    let cdo_weights;
-    let weights = match cfg.iv_model {
-        IvModel::Empirical => gd.inheritance(),
-        IvModel::Cdo => {
-            cdo_weights = InheritanceWeights {
-                talent_inherit: gd
-                    .game_settings()
-                    .combi_talent_inherit_num
-                    .iter()
-                    .map(|&w| w as f32)
-                    .collect(),
-                ..gd.inheritance().clone()
-            };
-            &cdo_weights
-        }
-    };
+    // `InheritanceWeights` drives the passive model (passives_inherit/
+    // passive_random_add, unaffected by this wave); IV odds use the pack's
+    // `GameSettings.combi_talent_inherit_num` weights directly (see
+    // `prob_inherited_target_ivs`).
+    let weights = gd.inheritance();
+    let talent_weights = &gd.game_settings().combi_talent_inherit_num;
 
     // Surgery-table relaxation (terminal): implants may cover up to
     // `max_implants` missing REQUIRED passives on any result, each costing
@@ -884,8 +923,10 @@ fn solve_core(
     let fruit_cost = cfg.skill_fruit.as_ref().map(|f| f.cost_secs).unwrap_or(0.0);
     let move_ctx = move_plan.threaded_move.as_ref().map(|m| MoveCtx {
         threaded: m.clone(),
-        rate: ACTIVE_INHERIT_RATE,
+        inherits_all: cfg.cake.inherits_all_moves(),
         base_by_species: move_estimate_base(gd),
+        learnset_level1: learnset_level1_raw(gd),
+        can_inherit: can_inherit_move_ids(gd),
         owned_can_inherit: owned_can_inherit_map(gd, owned),
     });
 
@@ -967,7 +1008,8 @@ fn solve_core(
         // memory is bounded to ~PAIR_CHUNK pairs plus one chunk's candidates.
         let breed = |buf: &[(usize, usize)]| -> Vec<PalRef> {
             let expand = |&(i, j): &(usize, usize)| {
-                breed_pair(gd, &spec, cfg, weights, &ws, &pals[i], &pals[j], move_ctx.as_ref()).into_iter()
+                breed_pair(gd, &spec, cfg, weights, talent_weights, &ws, &pals[i], &pals[j], move_ctx.as_ref())
+                    .into_iter()
             };
             // wasm32 is single-threaded this wave: same chunk, serial iterator.
             // Order (pair-lexicographic) is identical, so results stay

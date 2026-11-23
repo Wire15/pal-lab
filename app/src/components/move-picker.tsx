@@ -23,7 +23,9 @@ interface MoveRow {
 }
 
 /** Faint INHERIT / FRUIT chips — the pack's `can_inherit` / `has_skill_fruit`
- *  flags. The inherit RATE (~50%/egg) is community-measured, not code-verified. */
+ *  flags. INHERIT marks a move as eligible to pass down; the child inherits
+ *  exactly one eligible move, drawn evenly from both parents' equipped slots
+ *  (R1) — fewer equipped moves means better odds, not a flat 50%. */
 function MoveTags({ skill }: { skill: ActiveSkill }) {
   return (
     <>

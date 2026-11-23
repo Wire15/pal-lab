@@ -15,8 +15,8 @@ pub mod spec;
 pub mod working_set;
 
 pub use config::{
-    BreedingSetup, CakeKind, GenderReverserConfig, IvModel, SkillFruitConfig, SolverConfig,
-    SurgeryConfig, ACTIVE_INHERIT_RATE,
+    BreedingSetup, CakeKind, GenderReverserConfig, SkillFruitConfig, SolverConfig,
+    SurgeryConfig, MUTATION_RATE_BONUS_PERCENT,
 };
 pub use diagnose::{diagnose_no_path, resolve_moves, MovePlan, NoPathReason};
 pub use engine::{

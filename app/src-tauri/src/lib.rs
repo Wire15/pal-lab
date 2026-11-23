@@ -36,6 +36,8 @@ pub fn run() {
             paldex::reverse_breeding,
             paldex::roster_counts,
             paldex::dex_reachability,
+            paldex::mutation_outcomes,
+            paldex::mutation_sources,
             updater::check_update,
             updater::data_pack_info,
             mapstate::get_map_state,

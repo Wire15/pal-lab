@@ -52,6 +52,37 @@ These facts are game data from Palworld (c) Pocketpair, Inc., extracted from a
 personal copy and included here for personal, non-commercial use only. All
 rights to the underlying data remain with Pocketpair.
 
+Combi table (Palworld build 25246127 / game 1.0.5) + native mutation settings
+===============================================================================
+
+  combi-table.json    - every DT_PalMonsterParameter row (index, id, Tribe,
+                  IsPal/IsBoss/IsTowerBoss/IsRaidBoss, IgnoreCombi, CombiRank,
+                  CombiDuplicatePriority, BattleBGM), in table order (753 rows).
+                  Extracted via `tools/pal-extract` (`dotnet run -- combi`) from
+                  a legitimately-owned Palworld install, Steam buildid
+                  25246127 (game version 1.0.5), using Mappings.usmap from
+                  PalworldModding/UsefulFiles@1.0.5. `crates/pal-data`'s
+                  build-pack joins this case-insensitively onto db.json species
+                  by internal name to populate `PalSpecies::{ignore_combi,
+                  table_index, alpha_species}`. Note: an outdated Mappings.usmap
+                  (one that predates the installed game build) makes the
+                  DataTable load with an empty RowMap rather than real rows —
+                  keep it in sync with the installed build before re-running.
+  native-settings.json - MutationRate/MutationRankCoefficient/
+                  MutationRankDiffPenalty/MutationRandomCoefficient/
+                  Combi_MutationMinTalent: GameSetting CDO values that are
+                  native constructor defaults, NOT serialized in the paks, so
+                  they cannot come from a DataTable extraction. Hand-written
+                  from disassembling Palworld-Win64-Shipping.exe's settings
+                  constructor (0x142f04880), build 1.0.5.102999, 2026-11-23;
+                  cross-checked against tylercamp/palcalc
+                  PALWORLD-BREEDING-MECHANICS.md. See the file's own `meta`
+                  block for per-field addresses/hex.
+
+These facts are game data from Palworld (c) Pocketpair, Inc., extracted/derived
+from a personal copy and included here for personal, non-commercial use only.
+All rights to the underlying data remain with Pocketpair.
+
 Icon assets
 ===========
 

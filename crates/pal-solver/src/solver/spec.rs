@@ -48,8 +48,8 @@ pub struct TargetSpec {
     /// enum-prefix-stripped save-side ids (e.g. `"AirCanon"`). Resolved at
     /// solve time: moves in the target species' own learnset are auto-satisfied
     /// by leveling (surfaced as `levelup_moves`, no breeding needed); AT MOST
-    /// ONE remaining move threads through breeding (per-egg pass rate
-    /// [`crate::solver::config::ACTIVE_INHERIT_RATE`], COMMUNITY-MEASURED);
+    /// ONE remaining move threads through breeding (per-egg pass rate `1/|U|`
+    /// over the union of both parents' equipped eligible moves, code-verified);
     /// others need Skill Fruit ([`crate::solver::config::SkillFruitConfig`]).
     /// Empty = no move constraint. `#[serde(default)]` keeps older payloads
     /// deserializing.

@@ -136,8 +136,9 @@ fn inheritance_weights_default_to_shipped_arrays() {
     let w = gd.inheritance();
     assert_eq!(w.passive_inherit, vec![4.0, 3.0, 2.0, 1.0]);
     assert_eq!(w.passive_random_add, vec![4.0, 3.0, 2.0, 1.0]);
-    // IV inheritance 50/25/25 (palcalc IVProbabilityDirect); owned by Slice A.
-    assert_eq!(w.talent_inherit, vec![2.0, 1.0, 1.0]);
+    // IV inheritance is NOT a weight-array model: `InheritanceWeights` no longer
+    // carries `talent_inherit` (the empirical [2,1,1] count model was wrong — R2
+    // in the mechanics-wave spec). See `game_settings().combi_talent_inherit_num`.
 }
 
 #[test]
@@ -357,20 +358,15 @@ fn game_settings_are_extraction_ground_truth() {
     let gd = GameData::get();
     let gs = gd.game_settings();
     // Combi_* inheritance arrays straight from the game-file GameSetting CDO.
+    // `combi_talent_inherit_num` ([3,2,1]) is the native IV-inheritance
+    // `WeightedIndex` category weights (R2 in the mechanics-wave spec) — no
+    // longer decoupled from the solver's model (the old [2,1,1] empirical
+    // count model was wrong and is gone).
     assert_eq!(gs.combi_talent_inherit_num, vec![3, 2, 1], "CDO talent-inherit");
     assert_eq!(gs.combi_passive_inherit_num, vec![4, 3, 2, 1], "CDO passive-inherit");
     assert_eq!(gs.combi_passive_random_add_num, vec![4, 3, 2, 1], "CDO passive-random-add");
     assert!((gs.combi_boss_pal_rate - 0.05).abs() < 1e-6, "CDO boss-pal-rate");
     assert_eq!(gd.game_build(), "24181527", "pack game build");
-    // DATA ONLY: the CDO talent weights ([3,2,1]) deliberately differ from the
-    // solver's empirically-validated [2,1,1] (50/25/25) model — the CDO array is
-    // stored for reference but NOT wired into breeding this round.
-    let solver_talent: Vec<u32> =
-        gd.inheritance().talent_inherit.iter().map(|&w| w as u32).collect();
-    assert_ne!(
-        gs.combi_talent_inherit_num, solver_talent,
-        "CDO talent weights must stay decoupled from the solver's empirical model",
-    );
 }
 
 #[test]
@@ -818,4 +814,94 @@ fn drops_decode_with_ground_truth_and_new_stats() {
         }
     }
     assert!(with_drops >= 250, "drops coverage {with_drops} unexpectedly low");
+}
+
+#[test]
+fn mutation_settings_match_native_defaults() {
+    // Native `GameSetting` constructor defaults (not serialized in the paks),
+    // from `vendor/native-settings.json` (disassembly of the settings
+    // constructor, build 1.0.5.102999). See R3 in the mechanics-wave spec.
+    let gd = GameData::get();
+    let m = &gd.game_settings().mutation;
+    assert!((m.rate - 0.01).abs() < 1e-6, "MutationRate");
+    assert!((m.rank_coefficient - 0.5).abs() < 1e-6, "MutationRankCoefficient");
+    assert!((m.rank_diff_penalty - 0.4).abs() < 1e-6, "MutationRankDiffPenalty");
+    assert!((m.random_coefficient - 0.1).abs() < 1e-6, "MutationRandomCoefficient");
+    assert_eq!(m.min_talent, 90, "Combi_MutationMinTalent");
+}
+
+#[test]
+fn table_index_is_unique_per_species() {
+    // `table_index` is each species' row position in DT_PalMonsterParameter
+    // (build-pack.rs's combi-table.json join) — the final nearest-rank
+    // mutation tie-break (R3), so it must be a bijection over species.
+    let gd = GameData::get();
+    let mut seen = std::collections::HashSet::new();
+    for sp in gd.species() {
+        assert!(
+            seen.insert(sp.table_index),
+            "duplicate table_index {} ({})",
+            sp.table_index,
+            sp.internal_name,
+        );
+    }
+    assert_eq!(seen.len(), gd.species_count());
+}
+
+#[test]
+fn alpha_species_indices_are_in_range() {
+    let gd = GameData::get();
+    for sp in gd.species() {
+        if let Some(idx) = sp.alpha_species {
+            assert!(
+                (idx as usize) < gd.species_count(),
+                "{}: alpha_species {} out of range",
+                sp.internal_name,
+                idx,
+            );
+        }
+    }
+}
+
+#[test]
+fn ignore_combi_and_no_alpha_counts() {
+    // Ground truth from `vendor/combi-table.json` (Palworld build 25246127 /
+    // game 1.0.5), cross-checked species-by-species against `db.json`.
+    let gd = GameData::get();
+    let ignore_combi_count = gd.species().filter(|s| s.ignore_combi).count();
+    assert_eq!(ignore_combi_count, 38, "ignore_combi species count");
+    let no_alpha: Vec<&str> = gd
+        .species()
+        .filter(|s| s.alpha_species.is_none())
+        .map(|s| s.internal_name.as_str())
+        .collect();
+    assert_eq!(no_alpha.len(), 10, "species with no Alpha form");
+    // Every species with no Alpha form is itself ignore_combi (the Terraria
+    // crossover set; it has no Alpha-rank boss of its own tribe).
+    for sp in gd.species() {
+        if sp.alpha_species.is_none() {
+            assert!(sp.ignore_combi, "{}: no alpha but not ignore_combi", sp.internal_name);
+        }
+    }
+}
+
+#[test]
+fn combi_spot_checks() {
+    let gd = GameData::get();
+    let anubis = gd.species_by_id("Anubis").expect("Anubis exists");
+    assert!(!anubis.ignore_combi, "Anubis is not ignore_combi");
+    assert_eq!(anubis.table_index, 349, "Anubis table_index");
+    let anubis_idx = gd.species_index("Anubis").expect("Anubis index");
+    assert_eq!(anubis.alpha_species, Some(anubis_idx), "Anubis is its own Alpha form");
+
+    for name in ["LilyQueen", "JetDragon", "ElecPanda", "BlackGriffon"] {
+        let sp = gd.species_by_id(name).unwrap_or_else(|| panic!("{name} exists"));
+        assert!(sp.ignore_combi, "{name} should be ignore_combi");
+    }
+
+    // PlantSlime_Flower's Alpha form resolves to the base PlantSlime (its
+    // Tribe's first eligible boss row strips to `PlantSlime`).
+    let flower = gd.species_by_id("PlantSlime_Flower").expect("PlantSlime_Flower exists");
+    let plant_slime_idx = gd.species_index("PlantSlime").expect("PlantSlime exists");
+    assert_eq!(flower.alpha_species, Some(plant_slime_idx), "PlantSlime_Flower alpha_species");
 }

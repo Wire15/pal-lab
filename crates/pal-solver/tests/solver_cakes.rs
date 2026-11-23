@@ -144,8 +144,6 @@ fn vegetable_halves_breeding_time() {
 
 #[test]
 fn mushroom_raises_iv_pass_rate() {
-    let w = InheritanceWeights::default();
-
     // Only Mushroom/DeluxeVegetable bump the IV floor (by TalentBonusMax = 5).
     assert_eq!(CakeKind::Mushroom.iv_floor_bonus(), 5);
     assert_eq!(CakeKind::DeluxeVegetable.iv_floor_bonus(), 5);
@@ -170,12 +168,13 @@ fn mushroom_raises_iv_pass_rate() {
     CakeKind::Mushroom.apply_iv_floor(&mut mushroom_spec);
     assert_eq!((mushroom_spec.iv_hp, mushroom_spec.iv_attack, mushroom_spec.iv_defense), (0, 0, 55));
 
-    // Pass-rate: with one IV category still required the child must inherit it
-    // (P = 0.5833); once the floor covers the low targets that category drops
-    // out and the pass-rate for THOSE targets rises to certainty.
-    let before = prob_inherited_target_ivs(1, 0, &w);
-    let after = prob_inherited_target_ivs(0, 0, &w);
-    assert!(close(before, 7.0 / 12.0), "1-required IV pass-rate = 0.5833, got {before}");
+    // Pass-rate: with one IV category (HP) still required the child must
+    // inherit it (P = 2/3); once the floor covers the low targets that
+    // category drops out and the pass-rate for THOSE targets rises to
+    // certainty.
+    let before = prob_inherited_target_ivs(pal_solver::probabilities::IV_HP, 0, &[3, 2, 1]);
+    let after = prob_inherited_target_ivs(0, 0, &[3, 2, 1]);
+    assert!(close(before, 2.0 / 3.0), "1-required IV pass-rate = 2/3, got {before}");
     assert!(close(after, 1.0));
     assert!(after > before, "Mushroom's IV floor must raise the pass-rate");
 }

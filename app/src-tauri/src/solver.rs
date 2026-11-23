@@ -19,7 +19,7 @@ use pal_data::{ActiveSkill, GameData, LabResearch};
 use pal_solver::solver::{
     diagnose_no_path, resolve_passive, resolve_species, solve_queue_monitored,
     solve_with_catching_monitored, BreedingPlan, BreedingSetup, CakeKind, Catching,
-    GenderReverserConfig, IvModel, ModeResult, NoPathReason, QueueItem, SolveMonitor, SolvePhase,
+    GenderReverserConfig, ModeResult, NoPathReason, QueueItem, SolveMonitor, SolvePhase,
     SolveProgress, SolverConfig, SkillFruitConfig, SurgeryConfig, TargetPal, TargetSpec,
 };
 use parking_lot::Mutex;
@@ -50,10 +50,6 @@ pub struct SolveRequest {
     /// => `Normal` (no cake).
     #[serde(default)]
     pub cake: Option<String>,
-    /// IV inherit-count model (`"empirical"` default / `"cdo"`). Absent =>
-    /// `Empirical`.
-    #[serde(default)]
-    pub iv_model: Option<IvModel>,
     /// Breeding-farm setup multipliers (farm-speed / incubation / extra-egg /
     /// world egg-hatch hours). Absent => neutral vanilla setup.
     #[serde(default)]
@@ -279,9 +275,6 @@ fn build_request(
     }
     if let Some(cake) = &req.cake {
         cfg.cake = cake.parse::<CakeKind>()?;
-    }
-    if let Some(model) = req.iv_model {
-        cfg.iv_model = model;
     }
     if let Some(setup) = req.setup {
         cfg.setup = setup;
@@ -745,7 +738,6 @@ mod tests {
             catching: Catching::default(),
             ivs: None,
             cake: None,
-            iv_model: None,
             setup: None,
             pinned_parents: vec![],
             progress_token: None,
@@ -789,7 +781,6 @@ mod tests {
             catching: Catching::BreedingOnly,
             ivs: None,
             cake: None,
-            iv_model: None,
             setup: None,
             pinned_parents: vec![],
             progress_token: None,
@@ -825,7 +816,6 @@ mod tests {
             catching: Catching::default(),
             ivs: Some(IvThresholds { hp: 3, attack: 3, defense: 0 }),
             cake: Some("mushroom".into()),
-            iv_model: Some(IvModel::Empirical),
             setup: Some(BreedingSetup {
                 farm_speed_bonus: 0.5,
                 incubation_reduction: 0.2,
@@ -886,7 +876,6 @@ mod tests {
             catching: Catching::default(),
             ivs: None,
             cake: None,
-            iv_model: None,
             setup: None,
             pinned_parents: vec![],
             progress_token: None,

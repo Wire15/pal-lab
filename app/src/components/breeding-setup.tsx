@@ -9,6 +9,10 @@
 // in-game. The panel owns its own UI state (which boosters are toggled, the
 // manual hatch-hours entry) persisted to localStorage, and derives the composed
 // `BreedingSetup` from it + the loaded roster, syncing that into the store.
+// The Mutations card below stays a plain read-only summary — the solver still
+// never builds a plan that depends on a mutation — but both its rate and
+// species odds are now read straight from the game's own code (R3,
+// mechanics-wave.md), surfaced per-step/per-species by `mutation-panel.tsx`.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "../lib/tauri";
@@ -46,7 +50,10 @@ const CAKES: { token: CakeToken; label: string; note: string }[] = [
   { token: "special", label: "Special", note: "All parent passives inherit." },
 ];
 
-const CAKE_LABEL: Record<CakeToken, string> = {
+/** Short cake-picker label per token, reused outside this panel (the
+ * mutation panel's rate line cites the DeluxeVegetable label verbatim so the
+ * two surfaces never name the mutation cake differently). */
+export const CAKE_LABEL: Record<CakeToken, string> = {
   normal: "No",
   mushroom: "Mushroom",
   vegetable: "Vegetable",
@@ -935,7 +942,8 @@ export function BreedingSetupPanel() {
         </p>
       </div>
 
-      {/* MUTATIONS — honest card: rate is code-verified, outcomes are not */}
+      {/* MUTATIONS — code-verified rate AND species odds (R3); the solver
+          still never builds a plan that depends on a mutation. */}
       <div className="flex flex-col gap-1.5">
         <span className="font-mono text-[11px] uppercase tracking-wider text-ink-faint">
           Mutations
@@ -950,11 +958,13 @@ export function BreedingSetupPanel() {
             </span>
           </div>
           <p className="text-[11px] leading-relaxed text-ink-faint">
-            Any breeding step can yield a <span className="text-ink">Mutated Egg</span> that
-            hatches a different, stronger species than the pair&rsquo;s normal child. The
-            rate is verified from the game&rsquo;s data; <span className="text-ink">which</span>{" "}
-            species it becomes hasn&rsquo;t been publicly decoded &mdash; so Pal Lab treats
-            mutations as a bonus and never builds plans that depend on one.
+            Any breeding step can yield a <span className="text-ink">Mutated Egg</span>.
+            It hatches a stronger species drawn from a band set by both parents&rsquo;
+            breeding ranks &mdash; always the Alpha form when the species has one
+            &mdash; with IVs of 90&ndash;100. Both the rate and the species odds
+            are now read from the game&rsquo;s own code: Pal Lab shows the possible
+            mutations on each plan step and in the Pal-dex, but still never builds
+            a plan that depends on one.
           </p>
         </div>
       </div>

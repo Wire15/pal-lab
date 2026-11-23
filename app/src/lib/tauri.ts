@@ -15,6 +15,8 @@ import type { InvokeArgs } from "@tauri-apps/api/core";
 import { isTauri, isWeb } from "./caps";
 import type {
   ChildResult,
+  MutationOutcomesResult,
+  MutationSourcesResult,
   ParentsResult,
   ReversePair,
   SaveSummary,
@@ -274,6 +276,47 @@ async function invokeDev<T>(cmd: string, args?: InvokeArgs): Promise<T> {
     const b = arg(args, "parentB");
     const child = dev.child[pairKey(a, b)] ?? null;
     return { child } as ChildResult as T;
+  }
+
+  if (cmd === "mutation_outcomes") {
+    const a = arg(args, "parentA");
+    const b = arg(args, "parentB");
+    const outcomes =
+      a && b
+        ? [
+            { species: { id: "FlowerDoll_Fire", name: "Fuack", paldex_no: 10 }, alpha: false, share: 0.7 },
+            { species: { id: "HoodGhost", name: "Hoodle", paldex_no: 166 }, alpha: false, share: 0.25 },
+            { species: { id: "IceHorse_Dark", name: "Nitewing", paldex_no: 90 }, alpha: true, share: 0.05 },
+          ]
+        : [];
+    return {
+      breedable: true,
+      rate_base: 0.01,
+      rate_cake: 0.03,
+      min_iv: 90,
+      outcomes,
+    } as MutationOutcomesResult as T;
+  }
+
+  if (cmd === "mutation_sources") {
+    const sources = [
+      {
+        parent_a: { id: "Deer", name: "Caprity", paldex_no: 7 },
+        parent_b: { id: "Monkey", name: "Mozzarina", paldex_no: 8 },
+        share: 0.4,
+      },
+      {
+        parent_a: { id: "CuteFox", name: "Foxparks", paldex_no: 14 },
+        parent_b: { id: "GhostDragon", name: "Jetragon", paldex_no: 212 },
+        share: 0.25,
+      },
+    ];
+    return {
+      rate_base: 0.01,
+      rate_cake: 0.03,
+      total: sources.length,
+      sources,
+    } as MutationSourcesResult as T;
   }
 
   if (cmd === "list_active_skills") {

@@ -20,9 +20,9 @@ namespace PalExtract;
 
 static class Program
 {
-    // Known build of the installed Palworld (per project constraints / build 24181527).
-    const string GameBuild = "24181527";
-    const string UsmapSource = "PalworldModding/UsefulFiles@1.0";
+    // Steam build id of the installed Palworld the tool was last run against (1.0.5).
+    const string GameBuild = "25246127";
+    const string UsmapSource = "PalworldModding/UsefulFiles@1.0.5";
 
     static readonly string PaksDir = Environment.GetEnvironmentVariable("PALCALC_PALWORLD_PAKS")
         ?? @"C:\Program Files (x86)\Steam\steamapps\common\Palworld\Pal\Content\Paks";
@@ -67,6 +67,7 @@ static class Program
         if (args.Contains("--list-dt")) { ListDataTables(provider); return 0; }
         if (args.Contains("--dump-table")) { DumpTable(provider, args); return 0; }
         if (args.Contains("--export-map-icons")) return ExportMapIcons(provider);
+        if (args.Contains("combi")) { ExportCombiTable(provider); return 0; }
 
         var monsters = provider.LoadPackageObject<UDataTable>("Pal/Content/Pal/DataTable/Character/DT_PalMonsterParameter");
         var skillNames = LoadText(provider, "Pal/Content/L10N/en/Pal/DataTable/Text/DT_SkillNameText_Common");
@@ -1962,6 +1963,60 @@ static class Program
                 }
             }
         }
+    }
+
+    // `combi` mode: export every DT_PalMonsterParameter row's breeding/combi-relevant fields
+    // (used by pal-data to build the nearest-rank mutation table and the Alpha-form lookup) to
+    // crates/pal-data/vendor/combi-table.json. One entry per row, in RowMap iteration order
+    // (table order matters: it is the final nearest-rank tie-break, see R3 in the mechanics spec).
+    static void ExportCombiTable(IFileProvider provider)
+    {
+        bool ok;
+        UDataTable monsters;
+        try { ok = provider.TryLoadPackageObject("Pal/Content/Pal/DataTable/Character/DT_PalMonsterParameter", out var o); monsters = o as UDataTable; }
+        catch (Exception e) { Console.WriteLine($"[combi] EXCEPTION loading DT_PalMonsterParameter: {e}"); return; }
+        Console.WriteLine($"[combi] TryLoad ok={ok} isDataTable={monsters != null} rows={monsters?.RowMap.Count ?? -1}");
+        if (monsters == null || monsters.RowMap.Count == 0)
+        {
+            Console.WriteLine("[combi] ABORT: DT_PalMonsterParameter loaded with 0 rows or failed to load.");
+            return;
+        }
+        var first = monsters.RowMap.First();
+        Console.WriteLine($"[combi] sample row '{first.Key.Text}' fields: {string.Join(", ", first.Value.Properties.Select(p => p.Name.Text))}");
+        var rows = new List<object>();
+        int idx = 0;
+        foreach (var r in monsters.RowMap)
+        {
+            var v = Vals(r.Value);
+            rows.Add(new
+            {
+                index = idx++,
+                id = r.Key.Text,
+                tribe = StripEnum(S(v, "Tribe")),
+                is_pal = B(v, "IsPal"),
+                is_boss = B(v, "IsBoss"),
+                is_tower_boss = B(v, "IsTowerBoss"),
+                is_raid_boss = B(v, "IsRaidBoss"),
+                ignore_combi = B(v, "IgnoreCombi"),
+                combi_rank = I(v, "CombiRank"),
+                combi_duplicate_priority = I(v, "CombiDuplicatePriority"),
+                battle_bgm = StripEnum(S(v, "BattleBGM")),
+            });
+        }
+        var root = new
+        {
+            meta = new
+            {
+                game_build = GameBuild,
+                extracted_at = DateTimeOffset.UtcNow.ToString("o"),
+                usmap = UsmapSource,
+            },
+            rows,
+        };
+        var outPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "crates", "pal-data", "vendor", "combi-table.json"));
+        Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+        File.WriteAllText(outPath, JsonConvert.SerializeObject(root, Formatting.Indented));
+        Console.WriteLine($"[combi] wrote {rows.Count} rows -> {outPath}");
     }
 
     // Reusable discovery pass (`--discover-breeding`): locate the TYPED sources of

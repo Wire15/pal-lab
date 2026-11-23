@@ -309,7 +309,7 @@ function PalCircle({
         {node.inherited_move && (
           <span
             className="max-w-full truncate rounded-sm border border-amber/50 bg-amber/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase leading-none tracking-wider text-amber"
-            title={`Inherited move (\u226450% per egg, community-measured; from the parents\u2019 equipped slots): ${node.inherited_move}`}
+            title={`Inherited move (one uniform draw from both parents\u2019 equipped eligible moves; fewer equipped moves = better odds): ${node.inherited_move}`}
           >
             Inherit: {node.inherited_move}
           </span>
@@ -594,6 +594,14 @@ export function PlanGraph({
                     passives: laid.node.passives,
                     probability: laid.node.probability,
                     estTimeSecs: laid.node.est_time_secs,
+                    parentA:
+                      laid.node.source === "Bred" && laid.node.children.length === 2
+                        ? (nameToId.get(laid.node.children[0].species_name) ?? null)
+                        : null,
+                    parentB:
+                      laid.node.source === "Bred" && laid.node.children.length === 2
+                        ? (nameToId.get(laid.node.children[1].species_name) ?? null)
+                        : null,
                     genderReversed: laid.node.gender_reversed ?? false,
                     surgery,
                     fruits,

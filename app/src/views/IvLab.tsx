@@ -1,7 +1,7 @@
 // IV Lab — the stat-breeding companion to the passive Solver. The passive
 // Solver asks "which pals carry these passives"; the IV Lab asks "how do I hit
 // these stat floors, from which parents, with which cake". Same `solve` backend
-// (ivs/cake/iv_model/setup ride the request), same PlanGraph/PlanNodePanel for
+// (ivs/cake/setup ride the request), same PlanGraph/PlanNodePanel for
 // the result, but the briefing is IV-shaped: three threshold sliders, a cake
 // strategy note, and a BEST DONORS scan of the owned pals that could seed the
 // line. Farm setup + cake are shared with the Solver via useBreedingSetup().
@@ -9,7 +9,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   CakeToken,
-  IvModel,
   OwnedPal,
   PlanNode,
   SolveRequest,
@@ -54,12 +53,6 @@ const CAKES: { token: CakeToken; label: string }[] = [
  *  solver drops it (`apply_iv_floor`). */
 const IV_FLOOR_CAKES: CakeToken[] = ["mushroom", "deluxe_vegetable"];
 const IV_FLOOR = 5;
-
-/** Honest one-liner per IV inherit-count model (shared-contract microcopy). */
-const IV_MODEL_COPY: Record<IvModel, string> = {
-  empirical: "Community-measured 50 / 25 / 25 inherit split. The safe default.",
-  cdo: "Game-data 50 / 33 / 17 weights. Unverified consumption \u2014 experimental.",
-};
 
 /**
  * Estimated eggs (egg batches) to hatch across a plan: the geometric
@@ -193,7 +186,6 @@ export default function IvLab() {
   const [ivs, setIvs] = useState({ hp: 0, attack: 0, defense: 0 });
   const [passives, setPassives] = useState<string[]>([]);
   const [maxSteps, setMaxSteps] = useState(5);
-  const [ivModel, setIvModel] = useState<IvModel>("empirical");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -266,7 +258,7 @@ export default function IvLab() {
 
   const showDonors = donorGroups !== null;
 
-  // IV Lab sends only its own field set ({ ivs, iv_model }); the hook injects
+  // IV Lab sends only its own field set ({ ivs }); the hook injects
   // the shared setup/cake.
   async function runSolve() {
     const outcome = await solve({
@@ -274,7 +266,6 @@ export default function IvLab() {
       required_passives: passives,
       max_steps: maxSteps,
       ivs,
-      iv_model: ivModel,
     });
     if (!outcome) return; // errored or cancelled — nothing to record
     const timestamp = Date.now();
@@ -320,7 +311,6 @@ export default function IvLab() {
     setPassives(r.required_passives ?? []);
     setMaxSteps(r.max_steps ?? 5);
     setIvs(r.ivs ?? { hp: 0, attack: 0, defense: 0 });
-    setIvModel(r.iv_model ?? "empirical");
   }
 
   // User-driven plan-tab switch: update the live view AND the stored session so
@@ -552,39 +542,10 @@ export default function IvLab() {
           </button>
           {showAdvanced && (
             <div className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1.5">
-                <span className="font-mono text-[11px] uppercase tracking-wider text-ink-faint">
-                  IV model
-                </span>
-                <div
-                  className="flex overflow-hidden rounded-md border border-line"
-                  role="radiogroup"
-                  aria-label="IV inherit-count model"
-                >
-                  {(["empirical", "cdo"] as const).map((m) => {
-                    const on = ivModel === m;
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        onClick={() => setIvModel(m)}
-                        className={`flex-1 px-3 py-1 text-[12px] font-medium uppercase tracking-wide transition-colors ${
-                          on
-                            ? "bg-raised text-amber"
-                            : "bg-panel text-ink-faint hover:bg-hover hover:text-ink-dim"
-                        }`}
-                      >
-                        {m}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-[12px] leading-relaxed text-ink-faint">
-                  {IV_MODEL_COPY[ivModel]}
-                </p>
-              </div>
+              <p className="text-[12px] leading-relaxed text-ink-faint">
+                HP passes down more often than Attack or Defense (2 in 3 eggs
+                vs 5 in 9, before the 50/50 choice of parent).
+              </p>
 
               <div className="flex flex-col gap-1">
                 <span className="font-mono text-[11px] uppercase tracking-wider text-ink-faint">
@@ -764,7 +725,7 @@ export default function IvLab() {
                   )}
                 </div>
                 <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-ink-faint">
-                  Estimates &middot; {ivModel} IV model
+                  Estimates
                 </span>
               </div>
             )}

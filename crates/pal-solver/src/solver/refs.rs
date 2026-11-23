@@ -348,10 +348,11 @@ pub struct BredPalRef {
     #[serde(default)]
     pub carries_move: bool,
     /// Per-egg pass probability of the THREADED move folded into this child
-    /// (`ACTIVE_INHERIT_RATE / |U|` for its pairing), set by
-    /// [`BredPalRef::with_threaded`]. `0.0` = no threaded move. Surfaced in the
-    /// plan node's odds breakdown so the per-step egg estimate is fully
-    /// explained. `#[serde(default)]` for back-compat.
+    /// (`1.0 / |U|` normally, `1.0` with a cake that passes every eligible
+    /// move) for its pairing, set by [`BredPalRef::with_threaded`]. `0.0` = no
+    /// threaded move. Surfaced in the plan node's odds breakdown so the
+    /// per-step egg estimate is fully explained. `#[serde(default)]` for
+    /// back-compat.
     #[serde(default)]
     pub move_prob: f64,
 }
@@ -767,7 +768,8 @@ impl BredPalRef {
 
     /// Fold the THREADED move's per-egg inheritance into this child: mark it as
     /// carrying the move and multiply `move_prob` (the pass probability
-    /// `ACTIVE_INHERIT_RATE / |U|` for this pairing) into the success rate, which
+    /// `1 / |U|` for this pairing, `1.0` with a cake that passes every
+    /// eligible move) into the success rate, which
     /// raises `avg_required_breedings` (an extra independent roll → more eggs).
     /// Recomputed exactly from the stored `passives_prob * ivs_prob * move_prob`
     /// so it composes correctly with a later [`Self::with_gender`]. `carries` is

@@ -1,31 +1,43 @@
-//! Inheritance probability model. Weight distributions come from
+//! Inheritance probability model. Passive-skill weight distributions come from
 //! `pal_data::InheritanceWeights` (extracted game data) — NEVER hardcoded here.
+//! IV inheritance uses the code-verified set model below, driven by the pack's
+//! `GameSettings.combi_talent_inherit_num` weights.
 //!
-//! Model (code-verified, see DESIGN.md "Mechanics ground truth"):
+//! Model:
 //! - Passives: two independent rolls over the deduplicated union of both
 //!   parents' passives. Roll X = #inherited directly, weights
 //!   `passive_inherit` (shipped [4,3,2,1] -> 40/30/20/10% for 1..=4).
 //!   Roll Y = #random extras, weights `passive_random_add`; extras only fill
 //!   remaining slots (cap 4 total). Parent identity/gender irrelevant.
-//! - IVs ("talents"): weights `talent_inherit`; each IV present in only one
+//! - IVs ("talents"): [`iv_inherit_set_distribution`] gives the distribution
+//!   of the INHERITED SET (not a count), per
+//!   `CODE-VERIFIED (native analysis of Palworld build 1.0.5.102999 —
+//!   tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md; re-checked by
+//!   disassembling the shipped exe, 2026-11-23)`; each IV present in only one
 //!   relevant parent halves the chance of inheriting it from the right side.
 //!
-//! The frozen count-based API below is what the solver core consumes; the
-//! oracle test-suite (ported from palcalc's numeric fixtures) pins exact
-//! expected values.
+//! The frozen count-based passives API below is what the solver core consumes;
+//! the oracle test-suite (ported from palcalc's numeric fixtures) pins exact
+//! expected values for passives. IV set-distribution values are pinned by
+//! `tests/iv_patterns.rs`.
 //!
 //! Ports (MIT, github.com/tylercamp/palcalc@master):
-//! `PalCalc.Solver/Probabilities/{Passives,IVs}.cs`, constants from
-//! `PalCalc.Model/GameConstants.cs`. All probability tables are normalized
-//! FROM the raw `InheritanceWeights` arrays at call time, never baked in.
+//! `PalCalc.Solver/Probabilities/Passives.cs`, constants from
+//! `PalCalc.Model/GameConstants.cs`. All passive probability tables are
+//! normalized FROM the raw `InheritanceWeights` arrays at call time, never
+//! baked in.
 
 use pal_data::InheritanceWeights;
 
 /// Max passive-skill slots on a pal (palcalc `GameConstants.MaxTotalPassives`).
 const MAX_TOTAL_PASSIVES: usize = 4;
 
-/// Total IV categories palcalc models: HP, Attack, Defense (`IV_Set`).
-const TOTAL_IV_CATEGORIES: usize = 3;
+/// Bitmask for HP in an inherited-IV-set mask (see [`iv_inherit_set_distribution`]).
+pub const IV_HP: u8 = 1;
+/// Bitmask for Attack in an inherited-IV-set mask.
+pub const IV_ATTACK: u8 = 2;
+/// Bitmask for Defense in an inherited-IV-set mask.
+pub const IV_DEFENSE: u8 = 4;
 
 /// Normalize a raw weight array into a probability distribution (sums to 1).
 /// Returns all-zero if the weights sum to <= 0.
@@ -57,16 +69,6 @@ pub fn passive_random_added_probability(n: usize, weights: &InheritanceWeights) 
     normalize(&weights.passive_random_add).get(n).copied().unwrap_or(0.0)
 }
 
-/// P(child inherits exactly `n` IV categories directly), the normalized
-/// `talent_inherit` distribution (`n` in 1..=3). Matches palcalc
-/// `GameConstants.IVProbabilityDirect` (defaults 50/25/25% for n = 1/2/3 from
-/// the shipped [2,1,1] weights).
-pub fn iv_inherit_probability(n: usize, weights: &InheritanceWeights) -> f64 {
-    if n == 0 {
-        return 0.0;
-    }
-    normalize(&weights.talent_inherit).get(n - 1).copied().unwrap_or(0.0)
-}
 
 /// P(child ends up with ALL `num_desired` target passives out of a
 /// deduplicated parent pool of `pool_size` (which contains the desired ones),
@@ -209,48 +211,68 @@ pub fn prob_inherited_target_passives_forced(
 }
 
 /// P(child inherits all `num_required` relevant IV categories from its
-/// parents), where `num_single_relevant_parent` of those categories are
-/// carried by only ONE parent (each such category halves the odds).
+/// parents). `required` is a bitmask of [`IV_HP`]/[`IV_ATTACK`]/[`IV_DEFENSE`];
+/// `num_single_relevant_parent` of those categories are carried by only ONE
+/// parent (each such category independently halves the odds — the extra
+/// "right parent" coin flip).
 ///
 /// # Formula
-/// The base chance of landing exactly the `num_required` desired IV categories
-/// is `sum over x in 1..=3 of P(inherit x IVs) * C(3-num_required, x-num_required)/C(3, x)`
-/// (probability the size-`x` inherited set covers the desired categories, over
-/// palcalc's 3 IV categories). That base is then multiplied by `0.5` once per
-/// category present in only one relevant parent (the extra "right parent" coin
-/// flip). Returns `1.0` when nothing is required.
+/// `sum over every inherited-set mask M with M & required == required of
+/// iv_inherit_set_distribution(talent_weights)[M]`, times
+/// `0.5 ^ num_single_relevant_parent`. Returns `1.0` when `required == 0`.
 ///
-/// Mirrors palcalc `Probabilities.IVs.ProbabilityInheritedTargetIVs`.
-/// Pinned by `tests/oracle_ivs.rs` against palcalc's `IVProbabilitiesTests`
-/// fixtures (65 assertions).
-pub fn prob_inherited_target_ivs(
-    num_required: usize,
-    num_single_relevant_parent: usize,
-    weights: &InheritanceWeights,
-) -> f64 {
-    if num_required == 0 {
+/// `CODE-VERIFIED (native analysis of Palworld build 1.0.5.102999 —
+/// tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md; re-checked by
+/// disassembling the shipped exe, 2026-11-23)`. Pinned by `tests/iv_patterns.rs`.
+pub fn prob_inherited_target_ivs(required: u8, num_single_relevant_parent: usize, talent_weights: &[u32]) -> f64 {
+    if required == 0 {
         return 1.0;
     }
-    let base = iv_desired_probabilities(weights)[num_required - 1];
-    base * 0.5f64.powi(num_single_relevant_parent as i32)
+    let dist = iv_inherit_set_distribution(talent_weights);
+    let mut sum = 0.0;
+    for (mask, p) in dist.iter().enumerate() {
+        if (mask as u8) & required == required {
+            sum += p;
+        }
+    }
+    sum * 0.5f64.powi(num_single_relevant_parent as i32)
 }
 
-/// P(the inherited IV set covers all `d` desired categories) accumulated over
-/// the direct-inherit roll, for `d` in 1..=3. Index `d - 1`.
-fn iv_desired_probabilities(weights: &InheritanceWeights) -> [f64; 3] {
-    let mut out = [0.0f64; 3];
-    for num_desired in 1..=TOTAL_IV_CATEGORIES {
-        let mut acc = 0.0;
-        for num_inherited in 1..=TOTAL_IV_CATEGORIES {
-            if num_inherited < num_desired {
-                continue;
-            }
-            let match_prob = choose(TOTAL_IV_CATEGORIES - num_desired, num_inherited - num_desired)
-                / choose(TOTAL_IV_CATEGORIES, num_inherited);
-            acc += iv_inherit_probability(num_inherited, weights) * match_prob;
-        }
-        out[num_desired - 1] = acc;
+/// Distribution of the INHERITED IV SET (indexed by bitmask of
+/// [`IV_HP`]/[`IV_ATTACK`]/[`IV_DEFENSE`], so `[f64; 8]`), from the native
+/// 2-step roll in `GameSettings.combi_talent_inherit_num` (pack: `[3, 2, 1]`).
+///
+/// Pattern (native fn `0x142e909b0`): `category = WeightedIndex(weights)`.
+/// `weights[0]` (3) is the SINGLE-stat category: branch uniformly over
+/// `{HP}`, `{Attack}`, `{Defense}`. `weights[1]` (2) is the PAIR category:
+/// branch uniformly over `{HP,Attack,Defense}`, `{HP,Defense}`, `{HP,Attack}`.
+/// `weights[2]` (1) is the ALL-THREE category: always `{HP,Attack,Defense}`.
+/// Missing weight entries count as 0; `{Attack,Defense}` alone never occurs.
+///
+/// IMPORTANT: `talent_weights` are NOT "P(exactly 1/2/3 stats inherited)" —
+/// the old count model (`IvModel::{Empirical,Cdo}`) conflated the weighted
+/// category index with an inherit-count distribution and is wrong; this
+/// function replaces it entirely.
+///
+/// `CODE-VERIFIED (native analysis of Palworld build 1.0.5.102999 —
+/// tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md; re-checked by
+/// disassembling the shipped exe, 2026-11-23)`.
+pub fn iv_inherit_set_distribution(talent_weights: &[u32]) -> [f64; 8] {
+    let get = |i: usize| talent_weights.get(i).copied().unwrap_or(0) as f64;
+    let raw = [get(0), get(1), get(2)];
+    let sum: f64 = raw.iter().sum();
+    let mut out = [0.0f64; 8];
+    if sum <= 0.0 {
+        return out;
     }
+    let (p_single, p_pair, p_triple) = (raw[0] / sum, raw[1] / sum, raw[2] / sum);
+    out[IV_HP as usize] += p_single / 3.0;
+    out[IV_ATTACK as usize] += p_single / 3.0;
+    out[IV_DEFENSE as usize] += p_single / 3.0;
+    out[(IV_HP | IV_ATTACK | IV_DEFENSE) as usize] += p_pair / 3.0;
+    out[(IV_HP | IV_DEFENSE) as usize] += p_pair / 3.0;
+    out[(IV_HP | IV_ATTACK) as usize] += p_pair / 3.0;
+    out[(IV_HP | IV_ATTACK | IV_DEFENSE) as usize] += p_triple;
     out
 }
 

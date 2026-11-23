@@ -69,6 +69,29 @@ partner descriptions, Cattiva's resolved carry-capacity range `100~200`, and act
 resolving to name "Air Cannon"/element `Normal`/power > 0, and `Unique_SheepBall_Roll` resolvable)
 and exits non-zero if any fail.
 
+## Combi table export (`combi`)
+
+`dotnet run -c Release -- combi` writes `crates/pal-data/vendor/combi-table.json`: every
+`DT_PalMonsterParameter` row, in table order (table position matters — it is the nearest-rank
+mutation tie-break of last resort; see the mechanics-wave spec R3). Each row emits
+`{ index, id, tribe, is_pal, is_boss, is_tower_boss, is_raid_boss, ignore_combi, combi_rank,
+combi_duplicate_priority, battle_bgm }`: `tribe` is the row's `Tribe` enum value with the
+`EPalTribeID::` prefix stripped; `battle_bgm` is `BattleBGM` with the `EPalBattleBGMType::`
+prefix stripped; the rest are the row's own-named fields (`IgnoreCombi`, `CombiRank`,
+`CombiDuplicatePriority`). `crates/pal-data/build-pack` joins this onto `db.json` species
+case-insensitively by `id == InternalName` to populate `PalSpecies::{ignore_combi, table_index,
+alpha_species}` and reads the hand-written `crates/pal-data/vendor/native-settings.json` for the
+non-serialized `GameSettings::mutation` constants (see that file's own `meta` for provenance).
+
+Current output (Steam build `25246127` = game 1.0.5, `Mappings.usmap` from
+`PalworldModding/UsefulFiles@1.0.5`): 753 rows, 263 with `!is_boss && !ignore_combi`.
+
+The mode aborts (no file written) if `DT_PalMonsterParameter` fails to load or its `RowMap` comes
+back empty rather than writing a guessed/partial file. This happens whenever the installed game
+build has drifted past `Mappings.usmap` (the row struct can no longer be resolved) — keep
+`Mappings.usmap` in sync with the installed build (same requirement as the rest of this tool; see
+the note above `## Run`) before re-running `combi`.
+
 ## Map extraction (`--export-map`)
 
 `dotnet run -c Release -- --export-map` emits the World-Map assets the app's Map view needs, into

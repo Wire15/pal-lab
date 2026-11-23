@@ -2,6 +2,40 @@
 
 Notable changes per release, newest first. Dates are ship dates.
 
+## [1.11.0] - 2026-11-23
+
+Breeding mechanics truth-up. The game's breeding code has now been reverse
+engineered (tylercamp/palcalc's native analysis of build 1.0.5); Pal Lab
+re-checked the load-bearing parts against the shipped game and against
+paldb.cc, and replaced three estimates with the real rules.
+
+### Added
+- **Mutation odds.** For any two parents Pal Lab lists every species a Mutated
+  Egg can hatch, its share, and the eggs you should expect to need (1% per
+  egg, 3% with the Deluxe cake). It's on every bred plan step, in the
+  Pal-dex **Breed with…** card, and in a new **Mutates from** section that
+  finds the pairs — yours, or any — that can mutate into a Pal. Mutated eggs
+  always hatch the Alpha form and roll IVs of 90–100. Plans still never
+  depend on a mutation.
+
+### Changed
+- **Inherited moves are twice as likely as Pal Lab used to say.** A child
+  always inherits exactly one move, picked evenly from the inheritable moves
+  both parents have equipped — there is no extra 50% roll. The fewer moves
+  the parents have equipped, the better the odds. Plans that thread a
+  required move now cost fewer eggs.
+- **Special Cake passes every equipped inheritable move**, so a required move
+  is guaranteed on that step.
+- **IV inheritance follows the game's real patterns.** HP passes down more
+  often than Attack or Defense (2 in 3 eggs vs 5 in 9), and Attack + Defense
+  never pass together without HP. IV Lab plans and egg counts change
+  accordingly; the "IV model" switch is gone because there is now one model.
+
+### Data
+- The pack now carries each species' `IgnoreCombi` flag, table order and Alpha
+  form (extracted from game build 1.0.5) and the mutation constants read from
+  the game executable.
+
 ## [1.10.2] - 2026-11-23
 
 ### Fixed

@@ -44,9 +44,10 @@ device.
 - **Surgery-table + gender-reverser cost options** — let the solver relax
   gender constraints via terminal implants; special lottery-tier passives
   (World-Tree, Rainbow) are correctly refused, and exact plans still win ties.
-- **Honest mutations card** — mutations are ~1%/egg (code-verified), but the
-  outcome pools are not publicly decoded, so Pal Lab says so rather than
-  inventing odds.
+- **Mutation odds** — every plan step and every Pal-dex pair lists the species
+  a Mutated Egg can hatch, with exact odds and expected eggs, plus which of your
+  own pairs can mutate into a target. Read from the game's breeding code
+  (1% per egg, 3% with the Deluxe cake); plans never depend on a mutation.
 
 **Save Inspector** — party, palbox, dimensional storage, global storage, and
 cages, scoped per player.
@@ -148,7 +149,7 @@ and passwords are never stored.
 
 ## What's new
 
-The latest release is **v1.10.2**. See [`CHANGELOG.md`](CHANGELOG.md) for the
+The latest release is **v1.11.0**. See [`CHANGELOG.md`](CHANGELOG.md) for the
 full history, and the [GitHub Releases](https://github.com/Wire15/pal-lab/releases)
 page for downloads and VirusTotal links.
 

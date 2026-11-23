@@ -11,25 +11,16 @@ pub const TALENT_BONUS_MIN: u8 = 1;
 /// TalentBonusMax from `DA_BreedingItemEffectData`: the maximum IV bump.
 pub const TALENT_BONUS_MAX: u8 = 5;
 
-/// Per-egg probability that a bred child inherits ONE active skill (move) from
-/// the deduped union of its parents' equipped inheritable moves.
-///
-/// PROVENANCE — read before touching: the *rate* (~50%) is COMMUNITY-MEASURED,
-/// NOT code-verified. No datamined constant for the active-skill inherit chance
-/// has been recovered; 0.5 is the widely-reported community estimate and is
-/// parameterized here so a verified value can replace it in one place. The
-/// equipped-slot POOL rule this feeds (a child draws from the parents' equipped
-/// moves) IS code-verified from the official 1.0 patch notes (2026-07-10). Any
-/// user-facing or doc mention of the RATE must say "community-measured".
-pub const ACTIVE_INHERIT_RATE: f64 = 0.5;
+/// Cake04 (DeluxeVegetable/"Extravagant Veg Cake") `MutationRateBonusPercent`
+/// (percentage points added to the per-egg mutation chance): `2.0`.
+pub const MUTATION_RATE_BONUS_PERCENT: f32 = 2.0;
 
 /// A breeding cake fed at the farm, altering inheritance for that egg.
 ///
 /// Effects are code-verified from `DA_BreedingItemEffectData` (datamined in
-/// palcalc issue #208). Only the mechanics we model are listed; DeluxeVegetable
-/// also carries `MutationRateBonusPercent=2.0` which we deliberately IGNORE
-/// (mutation outcome tables are not publicly reverse-engineered — DESIGN.md
-/// "out of scope v1").
+/// palcalc issue #208). DeluxeVegetable also carries
+/// `MutationRateBonusPercent=2.0`, modelled by the mutation module (not by
+/// plans) via [`CakeKind::mutation_rate_bonus`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum CakeKind {
     /// No cake (or a plain cake): the vanilla inheritance model.
@@ -40,11 +31,14 @@ pub enum CakeKind {
     /// Cake03 `BreedCount=2`: two eggs per breeding cycle, halving breeding time.
     Vegetable,
     /// Cake04: `TalentBonus 1..5` IV floor + `MutationRateBonusPercent=2.0`
-    /// (mutation ignored — outcomes out of scope).
+    /// (the mutation bonus is modelled by the mutation module via
+    /// [`CakeKind::mutation_rate_bonus`], not by plans).
     DeluxeVegetable,
     /// Cake05 `PassiveInheritCountOverride=4`, `bInheritAllActiveSkills=true`:
     /// forces the direct-inherit roll X to 4 (all desired passives inherited,
-    /// up to the pool size) — the 10% four-passive ceiling becomes 100%.
+    /// up to the pool size) — the 10% four-passive ceiling becomes 100%. Also
+    /// passes every eligible equipped move of both parents (see
+    /// [`CakeKind::inherits_all_moves`]).
     Special,
 }
 
@@ -53,6 +47,25 @@ impl CakeKind {
     #[inline]
     pub fn forces_all_passives(self) -> bool {
         matches!(self, CakeKind::Special)
+    }
+
+    /// Special cake (`bInheritAllActiveSkills=true`) passes every eligible
+    /// equipped move of both parents, instead of drawing one uniformly from
+    /// the pool.
+    #[inline]
+    pub fn inherits_all_moves(self) -> bool {
+        matches!(self, CakeKind::Special)
+    }
+
+    /// DeluxeVegetable's `MutationRateBonusPercent` as a per-egg mutation-rate
+    /// fraction (`2.0 * 0.01 = 0.02`), else `0.0`. Consumed by
+    /// `pal_solver::mutation::mutation_rate`.
+    #[inline]
+    pub fn mutation_rate_bonus(self) -> f64 {
+        match self {
+            CakeKind::DeluxeVegetable => MUTATION_RATE_BONUS_PERCENT as f64 * 0.01,
+            _ => 0.0,
+        }
     }
 
     /// Eggs produced per breeding cycle (Vegetable/DeluxeVegetable => 2). The
@@ -123,24 +136,6 @@ impl std::str::FromStr for CakeKind {
             other => Err(format!("unknown cake kind: {other}")),
         }
     }
-}
-
-/// Which inheritance-count distribution the IV probability model uses.
-///
-/// The pack ships two candidate weight arrays for the number of IV categories
-/// inherited directly: the solver's empirically-validated `talent_inherit`
-/// (`[2,1,1]` -> 50/25/25%) and the game-file CDO `combi_talent_inherit_num`
-/// (`[3,2,1]` -> 50/33.3/16.7%). [`Empirical`](IvModel::Empirical) keeps the
-/// former (default, unchanged behavior; oracle fixtures pin it); [`Cdo`](IvModel::Cdo)
-/// swaps in the game-file weights for a datamined-accuracy alternative.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum IvModel {
-    /// Solver's empirical 50/25/25 model (pack `talent_inherit`, `[2,1,1]`).
-    #[default]
-    Empirical,
-    /// Game-file CDO weights (`combi_talent_inherit_num`, `[3,2,1]`).
-    Cdo,
 }
 
 /// Breeding-farm setup multipliers threaded into the effort model. Bonuses are
@@ -220,8 +215,9 @@ pub struct GenderReverserConfig {
 /// fruit adds `cost_secs` (the caller's time-cost estimate) to the plan's ranking
 /// effort. Only moves with a Skill Fruit in-game (`ActiveSkill::has_skill_fruit`)
 /// are coverable. Mirrors [`SurgeryConfig`] for passives — absent = off (a
-/// required non-learnset, non-threaded move is unobtainable). See
-/// [`ACTIVE_INHERIT_RATE`] for the breeding-channel side.
+/// required non-learnset, non-threaded move is unobtainable). Threaded
+/// moves thread through breeding by a uniform-draw-from-pool rule (code-
+/// verified; see [`CakeKind::inherits_all_moves`]) — fruit covers the rest.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SkillFruitConfig {
@@ -274,10 +270,6 @@ pub struct SolverConfig {
     /// older callers that omit it behaving exactly as before.
     #[serde(default)]
     pub setup: BreedingSetup,
-    /// IV inherit-count distribution model (default [`IvModel::Empirical`],
-    /// pinned by the oracle fixtures). `#[serde(default)]` for back-compat.
-    #[serde(default)]
-    pub iv_model: IvModel,
     /// Wall-clock search budget in seconds. When the step/chunk loop's elapsed
     /// time exceeds this, the search stops expanding and finalizes with the
     /// best-so-far results ([`crate::solver::ModeResult::truncated`] = true).
@@ -315,7 +307,6 @@ impl Default for SolverConfig {
             result_limit: 3,
             cake: CakeKind::Normal,
             setup: BreedingSetup::default(),
-            iv_model: IvModel::Empirical,
             search_budget_secs: 120.0,
             surgery: None,
             gender_reverser: None,

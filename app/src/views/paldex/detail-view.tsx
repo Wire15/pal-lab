@@ -31,6 +31,7 @@ import { ActiveSkillRow } from "../../components/active-skill";
 import ReverseBreeding from "../../components/reverse-breeding";
 import { loadActiveSkills, type ActiveSkills } from "../../lib/active-skills";
 import { loadMapData, speciesHasSpawns } from "../../lib/map-data";
+import { MutationOutcomes, MutationSources } from "../../components/mutation-panel";
 import { useAppState } from "../../state";
 
 /** Slots in the game-style food demand meter (matches paldb's 10-pip bar). */
@@ -985,9 +986,30 @@ export default function PaldexDetail({
                 <p className="text-[12px] text-ink-faint">
                   Choose any pal to see what it produces with {detail.name}.
                 </p>
+                {nameToId.get(secondName) && (
+                  <div className="flex flex-col gap-1.5 border-t border-line-soft pt-3">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-ink-faint">
+                      Mutated egg
+                    </span>
+                    <MutationOutcomes
+                      parentA={detail.id}
+                      parentB={nameToId.get(secondName)!}
+                      onNavigate={onNavigate}
+                    />
+                  </div>
+                )}
               </div>
             </Section>
           </div>
+
+          {/* Mutates from — reverse mutation lookup (MutationSources owns the fetch). */}
+          <Section eyebrow="Mutates from">
+            <MutationSources
+              target={detail.id}
+              targetName={detail.name}
+              onNavigate={onNavigate}
+            />
+          </Section>
         </div>
       </div>
     </div>

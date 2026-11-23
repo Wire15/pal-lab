@@ -11,7 +11,7 @@
 //   - the `fastestIdx` marker
 //
 // Per-view field sets are preserved by the caller passing a partial spec: the
-// Solver sends `{ include_wild, catching }`, the IV Lab `{ ivs, iv_model }`.
+// Solver sends `{ include_wild, catching }`, the IV Lab `{ ivs }`.
 // Neither view should send fields it doesn't own (the Solver never sends IV
 // fields), so the hook merges verbatim — `{ ...spec, setup, cake }`.
 
@@ -35,7 +35,7 @@ import type { PlanNodeSelection } from "../components/plan-node-panel";
 /** A caller-supplied solve spec: everything except the shared `setup`/`cake`
  * and the advanced stations (`surgery`/`gender_reverser`/`skill_fruit`), which
  * the hook injects from `useBreedingSetup`. The Solver passes
- * `include_wild`/`catching`/`required_moves`; the IV Lab passes `ivs`/`iv_model`. */
+ * `include_wild`/`catching`/`required_moves`; the IV Lab passes `ivs`. */
 export type SolveSpec = Omit<
   SolveRequest,
   "setup" | "cake" | "surgery" | "gender_reverser" | "skill_fruit"

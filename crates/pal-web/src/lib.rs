@@ -179,6 +179,14 @@ pub fn dispatch(cmd: String, args_json: String) -> Result<String, String> {
             let a: DexArgs = parse(&args_json)?;
             json(&paldex::dex_reachability(a.owned_species)?)
         }
+        "mutation_outcomes" => {
+            let a: MutationOutcomesArgs = parse(&args_json)?;
+            json(&paldex::mutation_outcomes(a.parent_a, a.parent_b)?)
+        }
+        "mutation_sources" => {
+            let a: MutationSourcesArgs = parse(&args_json)?;
+            json(&paldex::mutation_sources(a.target, a.owned, a.limit)?)
+        }
         // --- save-backed commands (resolve to the cached bundle) ---
         "load_save" => with_save(|l| json(&save::to_summary(&l.save))),
         "roster_counts" => with_save(|l| json(&paldex::roster_counts(&l.save))),
@@ -317,6 +325,23 @@ struct BreedingChildArgs {
     parent_b: String,
     gender_a: Option<String>,
     gender_b: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MutationOutcomesArgs {
+    parent_a: String,
+    parent_b: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MutationSourcesArgs {
+    target: String,
+    #[serde(default)]
+    owned: Option<Vec<paldex::MutationPoolEntry>>,
+    #[serde(default)]
+    limit: Option<usize>,
 }
 
 #[derive(Deserialize)]

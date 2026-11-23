@@ -7,9 +7,8 @@
 // solving: picking a move that can neither be bred nor taught, and picking more
 // than one non-learnset move (only one threads through a breeding line).
 //
-// The inherit RATE (~50%/egg) is community-measured, not code-verified; whether a
-// move is inheritable at all (`can_inherit`) and whether a Skill Fruit exists
-// (`has_skill_fruit`) come from the pack.
+// Whether a move is inheritable at all (`can_inherit`) and whether a Skill Fruit
+// exists (`has_skill_fruit`) come from the pack.
 
 import type { ActiveSkills } from "./types";
 

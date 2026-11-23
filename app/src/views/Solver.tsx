@@ -1241,8 +1241,9 @@ export default function Solver() {
             onRemove={removeMove}
           />
           <p className="text-[11px] leading-relaxed text-ink-faint">
-            &le;50% per egg (community-measured); inherited from the parents&rsquo;
-            equipped slots (1.0 rule)
+            A child always inherits one move, picked evenly from the
+            inheritable moves both parents have equipped &mdash; fewer
+            equipped moves means better odds. Special Cake passes them all.
           </p>
           {moveWarnings.map((w, i) => (
             <p

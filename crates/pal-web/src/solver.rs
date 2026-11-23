@@ -26,7 +26,7 @@ use pal_data::{ActiveSkill, GameData, LabResearch};
 use pal_solver::solver::{
     diagnose_no_path, resolve_passive, resolve_species, solve_queue_monitored,
     solve_with_catching_monitored, BreedingPlan, BreedingSetup, CakeKind, Catching,
-    GenderReverserConfig, IvModel, ModeResult, NoPathReason, QueueItem, SolveMonitor, SolvePhase,
+    GenderReverserConfig, ModeResult, NoPathReason, QueueItem, SolveMonitor, SolvePhase,
     SolveProgress, SolverConfig, SkillFruitConfig, SurgeryConfig, TargetPal, TargetSpec,
 };
 use serde::{Deserialize, Serialize};
@@ -52,8 +52,6 @@ pub struct SolveRequest {
     pub ivs: Option<IvThresholds>,
     #[serde(default)]
     pub cake: Option<String>,
-    #[serde(default)]
-    pub iv_model: Option<IvModel>,
     #[serde(default)]
     pub setup: Option<BreedingSetup>,
     #[serde(default)]
@@ -325,9 +323,6 @@ fn build_request(
     }
     if let Some(cake) = &req.cake {
         cfg.cake = cake.parse::<CakeKind>()?;
-    }
-    if let Some(model) = req.iv_model {
-        cfg.iv_model = model;
     }
     if let Some(setup) = req.setup {
         cfg.setup = setup;

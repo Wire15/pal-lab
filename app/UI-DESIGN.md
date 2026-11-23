@@ -324,6 +324,37 @@ picker never touches that shape).
   the strip): a compact pill in the passive's own tier color, name + `sm` rank
   cluster, and an integrated **× remove** carrying `aria-label="Remove {name}"`.
 
+### Mutation panel (`components/mutation-panel.tsx`)
+
+Two small read-only views over the code-verified mutation model (R3): a
+per-egg mutation chance plus the species it can hatch into. Both pull every
+number straight from the `mutation_outcomes`/`mutation_sources` commands —
+nothing here is estimated.
+
+- **Where it appears.** `MutationOutcomes` renders under the Pal-dex
+  **Breed with&#8230;** card once a second parent is picked (eyebrow "Mutated
+  egg"), and `compact` inside a collapsed `<details>` ("Mutated egg") on a
+  BRED node's `PlanNodePanel`, under its odds breakdown. `MutationSources`
+  powers the Pal-dex **Mutates from** section, after the normal
+  breeding/reverse-breeding sections.
+- **Row anatomy.** An outcomes row is `PalIcon` + species name (clickable to
+  the dex when a navigate handler is given) + an `Alpha` `Tag` (`tone="boss"`)
+  when the hatch is the Alpha form + the share of mutated eggs (one decimal
+  percent, `<0.1%` floor) + expected eggs at the base rate (right-aligned,
+  thousands-separated, the cake-rate figure in the row's `title`). A sources
+  row swaps the single species for both parents (icon + name each). Compact
+  mode caps at 6 rows with a `+N more` line and drops the IV-floor footer.
+- **Rate line.** `MutationOutcomes` leads with the per-egg base rate and the
+  rate with the Deluxe Veg cake, both read off the result, never hardcoded.
+- **Source pool toggle.** `MutationSources` shows a two-state `My pals` /
+  `All pals` segmented control (same anatomy as the breeding-cake radiogroup)
+  only when a save is loaded; it drives the `owned` filter sent to
+  `mutation_sources`. No save loaded = no toggle, unfiltered pool.
+- **Provenance line.** Every render of either component ends in one 11px
+  `ink-faint` line citing the game's own breeding code and noting that
+  legendary / same-species-only Pals never appear as mutations — the same
+  honesty register as the Breeding Setup Mutations card.
+
 ## 8. Window chrome & quality floor
 
 - **Scrollbars:** thin, `line` thumb on transparent track, rounded, brighten on
@@ -1021,10 +1052,10 @@ IV Lab always agree. Cake is **never** silently mutated: the note beneath adapts
 ### Advanced disclosure
 
 A `line-soft`-topped `> ADVANCED` toggle (chevron rotates on open) reveals:
-- **IV MODEL** — an `empirical | cdo` segmented control (§6) with honest
-  microcopy: empirical = community-measured 50/25/25 (the safe default); cdo =
-  game-data 50/33/17, "Unverified consumption — experimental." Rides the request
-  as `iv_model`.
+- **IV inherit note** — a one-line `ink-faint` honesty footer (R2,
+  mechanics-wave.md): "HP passes down more often than Attack or Defense (2 in
+  3 eggs vs 5 in 9, before the 50/50 choice of parent)." No model picker — the
+  game has exactly one IV inherit model and the solver always uses it.
 - **FARM SETUP** — a compact mono readout of the shared `setup`
   (farm speed / incubation / extra egg as `±N%`, hatch time as `Nh`). **Read-only
   here** — a `ink-faint` line points to the Solver's Breeding Setup panel (§17)

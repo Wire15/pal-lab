@@ -121,8 +121,6 @@ export interface SolveRequest {
   ivs?: IvThresholds;
   /** Breeding cake token. Absent => "normal" (no cake). */
   cake?: CakeToken;
-  /** IV inherit-count model. Absent => "empirical". */
-  iv_model?: IvModel;
   /** Breeding-farm setup multipliers. Absent => neutral vanilla setup. */
   setup?: BreedingSetup;
   /** Owned instance ids (same serde shape as `OwnedPal.instance_id`, a 16-byte
@@ -194,11 +192,6 @@ export type CakeToken =
   | "vegetable"
   | "deluxe_vegetable"
   | "special";
-
-/** IV inherit-count distribution model for `SolveRequest.iv_model`.
- * `"empirical"` = the solver's 50/25/25 default; `"cdo"` = game-file
- * `combi_talent_inherit_num` weights (50/33.3/16.7). */
-export type IvModel = "empirical" | "cdo";
 
 /** Breeding-farm setup multipliers for `SolveRequest.setup`. Bonuses are
  * fractions (e.g. `0.5` = +50%). `egg_hatch_hours` is the world setting
@@ -306,9 +299,13 @@ export interface ActiveSkill {
   power: number | null;
   cool_time: number | null;
   description: string | null;
-  /** Whether this move can pass down to a child via breeding inheritance. The
-   * inherit RATE (~50% per egg) is COMMUNITY-MEASURED, not code-verified; this
-   * flag (whether a move is inheritable at all) is from the pack. */
+  /** Whether this move can pass down to a child via breeding inheritance. When
+   * `true`, the move is a candidate for the ONE equipped-move slot drawn
+   * uniformly from both parents' eligible equipped moves (Special Cake passes
+   * every eligible equipped move instead of drawing one).
+   * CODE-VERIFIED (native analysis of Palworld build 1.0.5.102999 —
+   * tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md; re-checked by
+   * disassembling the shipped exe, 2026-11-23). */
   can_inherit: boolean;
   /** Whether a Skill Fruit exists to teach this move directly. */
   has_skill_fruit: boolean;
@@ -341,7 +338,9 @@ export type PlanSource =
 export interface StepOdds {
   passives: number;
   ivs: number;
-  /** ~50%/egg pool-based estimate; omitted when no required move threads here. */
+  /** Odds the threaded move is the one inherited: 1 / (inheritable moves
+   * equipped across both parents), 1 with Special Cake. Omitted when no
+   * required move threads here. */
   move_pass?: number | null;
   /** Omitted when the child's gender is unconstrained at this step. */
   gender?: number | null;
@@ -379,8 +378,8 @@ export interface PlanNode {
   gender_reversed?: boolean;
   /** Bred nodes only: display name of the one active-skill (move) threaded
    * through breeding that passes at THIS node. Absent when no move threads here
-   * (or on owned/wild + legacy plans). Inherit rate ~50%/egg is
-   * community-measured; folded into the node's outcome probability. */
+   * (or on owned/wild + legacy plans). Its per-egg odds (`odds.move_pass`)
+   * are folded into the node's outcome probability. */
   inherited_move?: string | null;
   /** Bred intermediate nodes only: per-egg factor breakdown for this step, so
    * the UI can explain the acceptance odds instead of a single opaque %.
@@ -749,6 +748,54 @@ export interface RosterCount {
 
 /** `roster_counts` returns a map of character id -> tally. */
 export type RosterCounts = Record<string, RosterCount>;
+
+/** One possible mutated-egg species outcome from `mutation_outcomes` (R3: per-
+ * egg nearest-rank mutation model). `share` is this species' fraction of all
+ * MUTATED eggs from the pair (sums to 1 across `outcomes`); `alpha` marks a
+ * deterministic Alpha-form hatch. */
+export interface MutationOutcome {
+  species: SpeciesRef;
+  alpha: boolean;
+  share: number;
+}
+
+/** Result of `mutation_outcomes(parentA, parentB)`. `breedable` is false for a
+ * gender-locked pair (then `outcomes` is `[]`); `rate_base`/`rate_cake` are the
+ * per-egg mutation chance without/with the mutation cake (Deluxe Vegetable
+ * Cake); `min_iv` is the mutated-egg IV floor (90, no parental inheritance). */
+export interface MutationOutcomesResult {
+  breedable: boolean;
+  rate_base: number;
+  rate_cake: number;
+  min_iv: number;
+  outcomes: MutationOutcome[];
+}
+
+/** One owned pal entered into a `mutation_sources` pool search. */
+export interface MutationPoolEntry {
+  id: string;
+  male: boolean;
+  female: boolean;
+}
+
+/** A parent pair that can mutate into the `mutation_sources` target, with its
+ * share of all mutated eggs produced by that pair. */
+export interface MutationSource {
+  parent_a: SpeciesRef;
+  parent_b: SpeciesRef;
+  share: number;
+}
+
+/** Result of `mutation_sources(target, owned?, limit?)`: parent pairs that can
+ * mutate into `target`, capped at `limit` (default 60; `total` is the count
+ * before the cap). `owned` restricts the search to a provided pool (unknown
+ * ids skipped); omitted searches every species pair. */
+export interface MutationSourcesResult {
+  rate_base: number;
+  rate_cake: number;
+  total: number;
+  sources: MutationSource[];
+}
 
 // --- Map (mirrors app/src-tauri/src/mapstate.rs, the `get_map_state` command) ---
 

@@ -1,0 +1,15 @@
+{
+  "meta": {
+    "source": "Native defaults in the settings constructor of Palworld-Win64-Shipping.exe (not serialized in the paks)",
+    "game_build": "1.0.5.102999",
+    "constructor": "0x142f04880",
+    "verified": "2026-11-23, by disassembling the shipped exe; matches tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md"
+  },
+  "mutation": {
+    "rate":               { "value": 0.01, "hex": "0x3c23d70a", "at": "0x142f06bca", "field": "MutationRate (+0x1dd8)" },
+    "rank_coefficient":   { "value": 0.5,  "hex": "0x3f000000", "at": "0x142f06bd4", "field": "MutationRankCoefficient (+0x1ddc)" },
+    "rank_diff_penalty":  { "value": 0.4,  "hex": "0x3ecccccd", "at": "0x142f06bde", "field": "MutationRankDiffPenalty (+0x1de0)" },
+    "random_coefficient": { "value": 0.1,  "hex": "0x3dcccccd", "at": "0x142f06be8", "field": "MutationRandomCoefficient (+0x1de4)" },
+    "min_talent":         { "value": 90,   "hex": "0x5a",       "at": "0x142f06bfa", "field": "Combi_MutationMinTalent (+0x1df0)" }
+  }
+}

@@ -17,6 +17,7 @@ declare module "bun:test" {
     toHaveLength(length: number): void;
     toContain(item: unknown): void;
     toThrow(expected?: unknown): void;
+    toBeCloseTo(expected: number, numDigits?: number): void;
     readonly not: Matchers;
     readonly resolves: Matchers;
     readonly rejects: Matchers;

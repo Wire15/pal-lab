@@ -12,7 +12,8 @@ use std::path::Path;
 use pal_data::gamedata::{ItemDrop, ParentGender, PalSpecies};
 use pal_data::types::Gender;
 use pal_data::GameData;
-use serde::Serialize;
+use pal_solver::solver::CakeKind;
+use serde::{Deserialize, Serialize};
 
 /// A passive resolved to `{id, name, rank}` (falls back to the raw id when the
 /// pack has no matching definition).
@@ -553,6 +554,136 @@ pub fn dex_reachability(owned_species: Vec<String>) -> Result<DexReach, String> 
         })
         .collect();
     Ok(DexReach { species })
+}
+
+/// One possible mutated-egg species outcome, per [`pal_solver::mutation::mutation_outcomes`].
+#[derive(Debug, Clone, Serialize)]
+pub struct MutationOutcome {
+    pub species: SpeciesRef,
+    pub alpha: bool,
+    pub share: f64,
+}
+
+/// Result of [`mutation_outcomes`]: the mutated-egg species distribution for a
+/// parent pair, plus the per-egg mutation chance with/without the mutation cake.
+#[derive(Debug, Clone, Serialize)]
+pub struct MutationOutcomesResult {
+    pub breedable: bool,
+    pub rate_base: f64,
+    pub rate_cake: f64,
+    pub min_iv: u8,
+    pub outcomes: Vec<MutationOutcome>,
+}
+
+/// Mutated-egg species outcome distribution for breeding `parent_a` x
+/// `parent_b` (R3). `outcomes` is empty when the pair cannot breed at all
+/// (gender-locked).
+#[tauri::command]
+pub fn mutation_outcomes(
+    parent_a: String,
+    parent_b: String,
+) -> Result<MutationOutcomesResult, String> {
+    let gd = GameData::get();
+    let a = gd
+        .species_index(&parent_a)
+        .ok_or_else(|| format!("unknown pal: {parent_a}"))?;
+    let b = gd
+        .species_index(&parent_b)
+        .ok_or_else(|| format!("unknown pal: {parent_b}"))?;
+
+    let breedable = pal_solver::mutation::can_breed(gd, a, b);
+    let outcomes = if breedable {
+        pal_solver::mutation::mutation_outcomes(gd, a, b)
+            .into_iter()
+            .filter_map(|o| {
+                let sp = gd.species_at(o.species)?;
+                Some(MutationOutcome { species: species_ref(sp), alpha: o.alpha, share: o.share })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    Ok(MutationOutcomesResult {
+        breedable,
+        rate_base: pal_solver::mutation::mutation_rate(gd, CakeKind::Normal),
+        rate_cake: pal_solver::mutation::mutation_rate(gd, CakeKind::DeluxeVegetable),
+        min_iv: gd.game_settings().mutation.min_talent,
+        outcomes,
+    })
+}
+
+/// One owned pal entered into a `mutation_sources` pool search (species id +
+/// gender availability).
+#[derive(Debug, Clone, Deserialize)]
+pub struct MutationPoolEntry {
+    pub id: String,
+    pub male: bool,
+    pub female: bool,
+}
+
+/// A parent pair that can mutate into the target species, with its share of
+/// all mutated eggs from that pair.
+#[derive(Debug, Clone, Serialize)]
+pub struct MutationSource {
+    pub parent_a: SpeciesRef,
+    pub parent_b: SpeciesRef,
+    pub share: f64,
+}
+
+/// Result of [`mutation_sources`]: parent pairs that can mutate into `target`,
+/// capped at `limit`, plus the total pair count and the per-egg mutation rates.
+#[derive(Debug, Clone, Serialize)]
+pub struct MutationSourcesResult {
+    pub rate_base: f64,
+    pub rate_cake: f64,
+    pub total: usize,
+    pub sources: Vec<MutationSource>,
+}
+
+const MUTATION_SOURCES_DEFAULT_LIMIT: usize = 60;
+
+/// Reverse mutation lookup (R3): every unordered parent pair that can mutate
+/// into `target`. `owned` restricts the search to a provided pool (unknown ids
+/// skipped); omitted searches every species pair.
+#[tauri::command]
+pub fn mutation_sources(
+    target: String,
+    owned: Option<Vec<MutationPoolEntry>>,
+    limit: Option<usize>,
+) -> Result<MutationSourcesResult, String> {
+    let gd = GameData::get();
+    let idx = gd
+        .species_index(&target)
+        .ok_or_else(|| format!("unknown pal: {target}"))?;
+
+    let pool: Option<Vec<pal_solver::mutation::PoolEntry>> = owned.map(|entries| {
+        entries
+            .into_iter()
+            .filter_map(|e| {
+                let species = gd.species_index(&e.id)?;
+                Some(pal_solver::mutation::PoolEntry { species, male: e.male, female: e.female })
+            })
+            .collect()
+    });
+
+    let all = pal_solver::mutation::mutation_sources(gd, idx, pool.as_deref());
+    let limit = limit.unwrap_or(MUTATION_SOURCES_DEFAULT_LIMIT);
+    let sources = all
+        .iter()
+        .take(limit)
+        .filter_map(|s| {
+            let (pa, pb) = (gd.species_at(s.parent_a)?, gd.species_at(s.parent_b)?);
+            Some(MutationSource { parent_a: species_ref(pa), parent_b: species_ref(pb), share: s.share })
+        })
+        .collect();
+
+    Ok(MutationSourcesResult {
+        rate_base: pal_solver::mutation::mutation_rate(gd, CakeKind::Normal),
+        rate_cake: pal_solver::mutation::mutation_rate(gd, CakeKind::DeluxeVegetable),
+        total: all.len(),
+        sources,
+    })
 }
 
 #[cfg(test)]

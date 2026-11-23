@@ -192,6 +192,24 @@ pub struct PalSpecies {
     pub capture_rate_correct: f32,
     /// `ExpRatio` — per-species XP-gain multiplier.
     pub exp_ratio: f32,
+    /// `IgnoreCombi` on the species' `DT_PalMonsterParameter` row: never a
+    /// nearest-rank mutation result.
+    /// CODE-VERIFIED (native analysis of Palworld build 1.0.5.102999 —
+    /// tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md; re-checked by
+    /// disassembling the shipped exe, 2026-11-23)
+    pub ignore_combi: bool,
+    /// Row position in `DT_PalMonsterParameter` (final nearest-rank tie-break
+    /// after `combi_rank` distance and `CombiDuplicatePriority`).
+    /// CODE-VERIFIED (native analysis of Palworld build 1.0.5.102999 —
+    /// tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md; re-checked by
+    /// disassembling the shipped exe, 2026-11-23)
+    pub table_index: u16,
+    /// Species index of the Alpha form a mutated egg of this species hatches
+    /// as (`None` = no Alpha form exists). Usually `Some(own index)`.
+    /// CODE-VERIFIED (native analysis of Palworld build 1.0.5.102999 —
+    /// tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md; re-checked by
+    /// disassembling the shipped exe, 2026-11-23)
+    pub alpha_species: Option<u16>,
 }
 
 /// Canonical order of the 12 work-suitability kinds, matching `db.json`'s
@@ -333,15 +351,17 @@ pub struct ReverseParents {
 /// **overridable by a future game-file extractor**: once the GameSetting CDO
 /// weight arrays are dumped they should replace these baked defaults rather
 /// than being hardcoded at call sites.
+///
+/// IV inheritance (`Combi_TalentInheritNum`) is NOT a weight array here: the
+/// native model is a `WeightedIndex` over `game_settings().combi_talent_inherit_num`
+/// selecting an inherited-stat SET (not a count), per R2 in the mechanics-wave
+/// spec — see [`GameSettings::combi_talent_inherit_num`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InheritanceWeights {
     /// `Combi_PassiveInheritNum`: weights for # passives inherited (1..=4).
     pub passive_inherit: Vec<f32>,
     /// `Combi_PassiveRandomAddNum`: weights for # random extra passives.
     pub passive_random_add: Vec<f32>,
-    /// `Combi_TalentInheritNum`: weights for # IVs inherited (weakest-verified;
-    /// see DESIGN.md — palcalc's 50/25/25 model vs the wiki's per-stat model).
-    pub talent_inherit: Vec<f32>,
 }
 
 impl Default for InheritanceWeights {
@@ -349,31 +369,42 @@ impl Default for InheritanceWeights {
         // Passives: [4,3,2,1] -> 40/30/20/10%. Kept as raw weights so an
         // extractor can drop in the true CDO arrays without changing the
         // normalization logic.
-        //
-        // Talents (IVs): [2,1,1] -> 50/25/25% for 1/2/3 IVs inherited. This
-        // matches palcalc's manually-sampled `IVProbabilityDirect` table
-        // ({1:0.5, 2:0.25, 3:0.25}); the game's `Combi_TalentInheritNum` CDO
-        // ships [3,2,1] but palcalc's reverse-engineered model (and our oracle
-        // fixtures) use the [2,1,1]-equivalent distribution. See DESIGN.md
-        // "Mechanics ground truth" (weakest-verified parameter).
         InheritanceWeights {
             passive_inherit: vec![4.0, 3.0, 2.0, 1.0],
             passive_random_add: vec![4.0, 3.0, 2.0, 1.0],
-            talent_inherit: vec![2.0, 1.0, 1.0],
         }
     }
 }
 
+/// Mutation-roll native settings — `GameSetting` CDO values not serialized in
+/// the paks (read from the exe's settings constructor). See `R3` in the
+/// mechanics-wave spec and `vendor/native-settings.json`.
+/// CODE-VERIFIED (native analysis of Palworld build 1.0.5.102999 —
+/// tylercamp/palcalc PALWORLD-BREEDING-MECHANICS.md; re-checked by
+/// disassembling the shipped exe, 2026-11-23)
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct MutationSettings {
+    /// `MutationRate` — base per-egg mutation chance (`0.01`).
+    pub rate: f32,
+    /// `MutationRankCoefficient` (`0.5`).
+    pub rank_coefficient: f32,
+    /// `MutationRankDiffPenalty` (`0.4`).
+    pub rank_diff_penalty: f32,
+    /// `MutationRandomCoefficient` (`0.1`).
+    pub random_coefficient: f32,
+    /// `Combi_MutationMinTalent` — minimum IV roll for a mutated egg's stats (`90`).
+    pub min_talent: u8,
+}
+
 /// Game-file `GameSetting` CDO values relevant to breeding — stored as ground-
-/// truth DATA from the own-install extraction (build 24181527). The solver does
-/// NOT consume these this round (its inheritance weights stay empirically
-/// derived; see [`InheritanceWeights`]); they are surfaced for reference and a
-/// future runtime hook.
+/// truth DATA from the own-install extraction (build 24181527).
+/// `combi_talent_inherit_num` IS consumed by the solver's IV-inheritance model
+/// (R2 in the mechanics-wave spec: a `WeightedIndex` selecting the inherited
+/// stat SET, not a count).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameSettings {
-    /// `Combi_TalentInheritNum` weights (`[3, 2, 1]`). NOTE: conflicts with the
-    /// solver's empirically-validated 50/25/25 (`[2, 1, 1]`) model — stored as
-    /// data only, deliberately not wired into breeding.
+    /// `Combi_TalentInheritNum` weights (`[3, 2, 1]`), consumed as the
+    /// `WeightedIndex` category weights of the native IV-inheritance model (R2).
     pub combi_talent_inherit_num: Vec<u32>,
     /// `Combi_PassiveInheritNum` weights (`[4, 3, 2, 1]`).
     pub combi_passive_inherit_num: Vec<u32>,
@@ -381,6 +412,8 @@ pub struct GameSettings {
     pub combi_passive_random_add_num: Vec<u32>,
     /// `Combi_BossPalRate` — alpha/boss spawn rate (`0.05`).
     pub combi_boss_pal_rate: f32,
+    /// Native mutation-roll settings (not serialized in the paks). See [`MutationSettings`].
+    pub mutation: MutationSettings,
 }
 
 /// One active-skill (waza) definition, extracted from the game's `DT_WazaDataTable`

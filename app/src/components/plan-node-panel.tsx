@@ -19,6 +19,7 @@ import { buildOddsRows, eggsSummary } from "../lib/odds";
 import { PalIcon, Tag } from "./primitives";
 import { PassiveStrip } from "./passive-strip";
 import { PalHoverCard } from "./pal-hover-card";
+import { MutationOutcomes } from "./mutation-panel";
 
 /** The random-roll sentinel a plan node uses for an unpinned passive slot. */
 const RANDOM_PASSIVE = "(random)";
@@ -47,8 +48,15 @@ export type PlanNodeSelection = {
   /** Skill-Fruit teaches on the FINAL pal — set only on the root selection. */
   fruits?: FruitStep[];
   /** Display name of the one inherited move threaded through breeding at THIS
-   * node (bred nodes only). ~50%/egg pass rate is community-measured. */
+   * node (bred nodes only). The child always inherits exactly one move, drawn
+   * evenly from the inheritable moves both parents have equipped (R1). */
   inheritedMove?: string | null;
+  /** The two parent species ids of a BRED node (resolved internal species id,
+   * same id space as {@link species}), for the collapsed "Mutated egg" lookup.
+   * Absent/null on non-bred nodes or when a parent's species id didn't
+   * resolve. Set by PlanGraph from the node's two `children`. */
+  parentA?: string | null;
+  parentB?: string | null;
   /** Per-egg factor breakdown for this bred step (absent on owned/wild + legacy). */
   odds?: StepOdds;
   /** Expected eggs for THIS step, for the "→ ~N eggs" breakdown summary. */
@@ -87,7 +95,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-line bg-panel/40">
+    <section className="shrink-0 overflow-hidden rounded-lg border border-line bg-panel/40">
       <header className="flex items-center justify-between gap-3 border-b border-line bg-raised px-3.5 py-2">
         <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-dim">
           {eyebrow}
@@ -141,7 +149,7 @@ export function PlanNodePanel({
   const closeRef = useRef<HTMLButtonElement>(null);
   const { species, speciesName, gender, planIndex, passives, probability, estTimeSecs } =
     selection;
-  const { genderReversed, surgery, fruits, inheritedMove } = selection;
+  const { genderReversed, surgery, fruits, inheritedMove, parentA, parentB } = selection;
   const { odds, expectedEggs, washesPassives } = selection;
   const surgeryCost = (surgery ?? []).reduce((sum, s) => sum + s.cost_secs, 0);
   const fruitCost = (fruits ?? []).reduce((sum, f) => sum + f.cost_secs, 0);
@@ -295,6 +303,16 @@ export function PlanNodePanel({
                 )}
               </dl>
             )}
+            {parentA && parentB && (
+              <details className="mt-3 border-t border-line pt-3">
+                <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-wider text-ink-faint hover:text-ink-dim">
+                  Mutated egg
+                </summary>
+                <div className="mt-2">
+                  <MutationOutcomes compact parentA={parentA} parentB={parentB} />
+                </div>
+              </details>
+            )}
             {washesPassives && (
               <p className="mt-3 text-[12px] leading-relaxed text-ink-faint">
                 This step exists to shed extra passives: the child&rsquo;s pool is
@@ -393,9 +411,10 @@ export function PlanNodePanel({
               {inheritedMove}
             </span>
             <p className="mt-3 text-[12px] leading-relaxed text-ink-faint">
-              One move can pass down per breeding line, from the parents&rsquo;
-              equipped slots. The inherit rate (&le;50% per egg) is
-              community-measured, not code-verified.
+              The child always inherits exactly one move, drawn evenly from the
+              inheritable moves both parents have equipped &mdash; fewer
+              equipped moves on the parents means better odds for any one of
+              them. Special Cake passes all of them.
             </p>
           </Section>
         )}
